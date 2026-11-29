@@ -1,0 +1,27 @@
+package sportevent083.DANTsportevent083.tournament.dto;
+
+import jakarta.validation.constraints.*;
+
+import java.time.LocalDate;
+
+public record TournamentCreateRequest(
+
+        @NotBlank(message = "Tên giải đấu không được để trống")
+        @Size(max = 150, message = "Tên giải đấu tối đa 150 ký tự")
+        String name,
+
+        @Size(max = 2000, message = "Mô tả tối đa 2000 ký tự")
+        String description,
+
+        @NotNull(message = "Ngày bắt đầu không được để trống")
+        @FutureOrPresent(message = "Ngày bắt đầu phải từ hôm nay trở đi")
+        LocalDate startDate,
+
+        @NotNull(message = "Ngày kết thúc không được để trống")
+        LocalDate endDate,
+
+        @NotNull(message = "Số lượng đội tối đa không được để trống")
+        @Min(value = 2, message = "Giải đấu phải có tối thiểu 2 đội tham gia")
+        Integer maxTeams
+) {
+}
