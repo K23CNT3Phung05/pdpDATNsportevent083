@@ -19,19 +19,39 @@ public class Product {
     private Long id;
 
     @Column(nullable = false, length = 150)
-    private String name; // Tên sản phẩm
+    private String name;
+
+    @Column(length = 80)
+    private String category = "Dụng cụ thể thao";
+
+    @Column(length = 80)
+    private String brand = "SportEvent";
 
     @Column(columnDefinition = "TEXT")
-    private String description; // Mô tả sản phẩm
+    private String description;
 
     @Column(nullable = false)
-    private Double price; // Giá bán (VNĐ)
+    private Double price;
 
     @Column(name = "stock_quantity", nullable = false)
-    private Integer stockQuantity; // Số lượng tồn kho
+    private Integer stockQuantity;
 
-    @Column(name = "image_url", length = 255)
-    private String imageUrl; // Link ảnh sản phẩm
+    @Column(name = "image_url", length = 500)
+    private String imageUrl;
+
+    // Null ownerId denotes a catalog item managed by the platform.
+    @Column(name = "owner_id")
+    private Long ownerId;
+
+    @Column(name = "venue_id")
+    private Long venueId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fulfillment_type", length = 20)
+    private FulfillmentType fulfillmentType;
+
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    private boolean active = true;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -44,10 +64,23 @@ public class Product {
         LocalDateTime now = LocalDateTime.now();
         createdAt = now;
         updatedAt = now;
+        if (category == null || category.isBlank()) category = "Dụng cụ thể thao";
+        if (brand == null || brand.isBlank()) brand = "SportEvent";
+        if (fulfillmentType == null) fulfillmentType = inferFulfillmentType(category);
     }
 
     @PreUpdate
     protected void onUpdate() {
         updatedAt = LocalDateTime.now();
+    }
+
+    public FulfillmentType resolvedFulfillmentType() {
+        return fulfillmentType != null ? fulfillmentType : inferFulfillmentType(category);
+    }
+
+    public static FulfillmentType inferFulfillmentType(String category) {
+        String normalized = category == null ? "" : category.toLowerCase(java.util.Locale.ROOT);
+        return normalized.contains("đồ ăn") || normalized.contains("nước") || normalized.contains("quầy")
+                ? FulfillmentType.ON_SITE : FulfillmentType.DELIVERY;
     }
 }

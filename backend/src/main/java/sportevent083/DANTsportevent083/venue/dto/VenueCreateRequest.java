@@ -20,6 +20,28 @@ public record VenueCreateRequest(
 
         @NotNull(message = "Giá thuê sân theo giờ không được để trống")
         @Min(value = 0, message = "Giá thuê sân phải lớn hơn hoặc bằng 0")
-        Double pricePerHour
+        Double pricePerHour,
+
+        @Size(max = 100)
+        String sportName,
+
+        @Size(max = 50)
+        String sportKey,
+
+        @Size(max = 100)
+        String provinceName,
+
+        Double latitude,
+
+        Double longitude,
+
+        @Size(max = 500)
+        String imageUrl,
+
+        @Size(max = 500)
+        String slots
 ) {
+    public VenueCreateRequest(String name, String address, String description, Double pricePerHour) {
+        this(name, address, description, pricePerHour, null, null, null, null, null, null, null);
+    }
 }

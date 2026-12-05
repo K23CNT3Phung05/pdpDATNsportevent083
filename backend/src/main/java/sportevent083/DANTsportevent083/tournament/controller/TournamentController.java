@@ -1,19 +1,18 @@
 package sportevent083.DANTsportevent083.tournament.controller;
+
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
-import sportevent083.DANTsportevent083.tournament.dto.TournamentCreateRequest;
-import sportevent083.DANTsportevent083.tournament.dto.TournamentResponse;
+import sportevent083.DANTsportevent083.tournament.dto.*;
 import sportevent083.DANTsportevent083.tournament.service.TournamentService;
 
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/tournaments")
-@CrossOrigin(origins = "http://localhost:5173")
 public class TournamentController {
 
     private final TournamentService tournamentService;
@@ -22,19 +21,16 @@ public class TournamentController {
         this.tournamentService = tournamentService;
     }
 
-    // 1. Lấy danh sách giải đấu đã được duyệt (Công khai)
     @GetMapping
     public ResponseEntity<List<TournamentResponse>> getApprovedTournaments() {
         return ResponseEntity.ok(tournamentService.getApprovedTournaments());
     }
 
-    // 2. Xem chi tiết giải đấu theo ID
     @GetMapping("/{id}")
     public ResponseEntity<TournamentResponse> getTournamentById(@PathVariable Long id) {
         return ResponseEntity.ok(tournamentService.getTournamentById(id));
     }
 
-    // 3. Nhà tổ chức tạo giải đấu mới (Yêu cầu đăng nhập)
     @PostMapping
     public ResponseEntity<TournamentResponse> createTournament(
             Authentication authentication,
@@ -44,15 +40,67 @@ public class TournamentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    // 4. Lấy danh sách giải đấu do cá nhân đang đăng nhập tổ chức
+    @PutMapping("/{id}")
+    public ResponseEntity<TournamentResponse> updateTournament(
+            Authentication authentication,
+            @PathVariable Long id,
+            @Valid @RequestBody TournamentCreateRequest request) {
+        String email = requireAuthenticatedUser(authentication);
+        return ResponseEntity.ok(tournamentService.updateTournament(id, email, request));
+    }
+
     @GetMapping("/my-tournaments")
     public ResponseEntity<List<TournamentResponse>> getMyTournaments(Authentication authentication) {
         String email = requireAuthenticatedUser(authentication);
-        List<TournamentResponse> tournaments = tournamentService.getMyTournaments(email);
-        return ResponseEntity.ok(tournaments);
+        return ResponseEntity.ok(tournamentService.getMyTournaments(email));
     }
 
-    // Hàm tiện ích xác thực người dùng
+    @PostMapping("/register")
+    public ResponseEntity<TournamentRegistrationResponse> registerTeam(
+            Authentication authentication,
+            @Valid @RequestBody TournamentRegistrationRequest request) {
+        String email = requireAuthenticatedUser(authentication);
+        TournamentRegistrationResponse response = tournamentService.registerTeam(email, request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @GetMapping("/my-registrations")
+    public ResponseEntity<List<TournamentRegistrationResponse>> getMyRegistrations(Authentication authentication) {
+        String email = requireAuthenticatedUser(authentication);
+        return ResponseEntity.ok(tournamentService.getMyRegistrations(email));
+    }
+
+    @GetMapping("/{id}/registrations")
+    public ResponseEntity<List<TournamentRegistrationResponse>> getRegistrationsByTournament(
+            Authentication authentication,
+            @PathVariable Long id) {
+        String email = requireAuthenticatedUser(authentication);
+        return ResponseEntity.ok(tournamentService.getRegistrationsByTournament(id, email));
+    }
+
+    @RequestMapping(value = "/registrations/{regId}/status", method = {RequestMethod.PUT, RequestMethod.PATCH})
+    public ResponseEntity<TournamentRegistrationResponse> updateRegistrationStatus(
+            Authentication authentication,
+            @PathVariable Long regId,
+            @RequestBody RegistrationStatusRequest request) {
+        String email = requireAuthenticatedUser(authentication);
+        return ResponseEntity.ok(tournamentService.updateRegistrationStatus(regId, email, request.status(), request.reason()));
+    }
+
+    @PatchMapping("/registrations/{regId}/payment-status")
+    public ResponseEntity<TournamentRegistrationResponse> updateRegistrationPaymentStatus(
+            Authentication authentication,
+            @PathVariable Long regId,
+            @Valid @RequestBody RegistrationPaymentUpdateRequest request) {
+        String email = requireAuthenticatedUser(authentication);
+        return ResponseEntity.ok(tournamentService.updateRegistrationPaymentStatus(regId, email, request.paymentStatus()));
+    }
+
+    @GetMapping("/{id}/standings")
+    public ResponseEntity<List<StandingRowDTO>> getStandings(@PathVariable Long id) {
+        return ResponseEntity.ok(tournamentService.getStandings(id));
+    }
+
     private String requireAuthenticatedUser(Authentication authentication) {
         if (authentication == null
                 || !authentication.isAuthenticated()

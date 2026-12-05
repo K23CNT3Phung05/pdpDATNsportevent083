@@ -14,7 +14,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/payments")
-@CrossOrigin(origins = "http://localhost:5173")
 public class PaymentController {
 
     private final PaymentService paymentService;
@@ -23,7 +22,6 @@ public class PaymentController {
         this.paymentService = paymentService;
     }
 
-    // 1. Tạo giao dịch thanh toán mới
     @PostMapping
     public ResponseEntity<PaymentResponse> createPayment(
             Authentication authentication,
@@ -33,7 +31,6 @@ public class PaymentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    // 2. Lấy danh sách lịch sử giao dịch của user đang đăng nhập
     @GetMapping("/my-payments")
     public ResponseEntity<List<PaymentResponse>> getMyPayments(Authentication authentication) {
         String email = requireAuthenticatedUser(authentication);
@@ -41,14 +38,13 @@ public class PaymentController {
         return ResponseEntity.ok(payments);
     }
 
-    // 3. Xem chi tiết giao dịch theo ID
     @GetMapping("/{id}")
-    public ResponseEntity<PaymentResponse> getPaymentById(@PathVariable Long id) {
-        PaymentResponse response = paymentService.getPaymentById(id);
+    public ResponseEntity<PaymentResponse> getPaymentById(Authentication authentication, @PathVariable Long id) {
+        String email = requireAuthenticatedUser(authentication);
+        PaymentResponse response = paymentService.getPaymentById(id, email);
         return ResponseEntity.ok(response);
     }
 
-    // Hàm tiện ích xác thực người dùng
     private String requireAuthenticatedUser(Authentication authentication) {
         if (authentication == null
                 || !authentication.isAuthenticated()

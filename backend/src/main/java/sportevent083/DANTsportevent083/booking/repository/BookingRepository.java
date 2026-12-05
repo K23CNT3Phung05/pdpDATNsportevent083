@@ -14,9 +14,16 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     List<Booking> findByUserId(Long userId);
 
+    List<Booking> findByUserIdOrderByCreatedAtDesc(Long userId);
+
+    java.util.Optional<Booking> findByIdAndUserIdAndVenueId(Long id, Long userId, Long venueId);
+
     List<Booking> findByVenueId(Long venueId);
 
-    // Thuật toán kiểm tra xung đột khung giờ đặt sân (Overlap Check)
+    List<Booking> findByVenueIdInOrderByCreatedAtDesc(List<Long> venueIds);
+
+    List<Booking> findByVenueIdAndBookingDateAndStatusNot(Long venueId, LocalDate bookingDate, BookingStatus statusToExclude);
+
     boolean existsByVenueIdAndBookingDateAndStatusNotAndStartTimeLessThanAndEndTimeGreaterThan(
             Long venueId,
             LocalDate bookingDate,

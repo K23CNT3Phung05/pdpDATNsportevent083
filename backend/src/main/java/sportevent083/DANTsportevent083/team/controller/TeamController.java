@@ -11,10 +11,10 @@ import sportevent083.DANTsportevent083.team.dto.TeamResponse;
 import sportevent083.DANTsportevent083.team.service.TeamService;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/teams")
-@CrossOrigin(origins = "http://localhost:5173")
 public class TeamController {
 
     private final TeamService teamService;
@@ -28,6 +28,12 @@ public class TeamController {
         return ResponseEntity.ok(teamService.getAllTeams());
     }
 
+    @GetMapping("/my-teams")
+    public ResponseEntity<List<TeamResponse>> getMyTeams(Authentication authentication) {
+        String email = requireAuthenticatedUser(authentication);
+        return ResponseEntity.ok(teamService.getMyTeams(email));
+    }
+
     @PostMapping
     public ResponseEntity<TeamResponse> createTeam(
             Authentication authentication,
@@ -35,6 +41,24 @@ public class TeamController {
         String email = requireAuthenticatedUser(authentication);
         TeamResponse response = teamService.createTeam(email, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<TeamResponse> updateTeam(
+            Authentication authentication,
+            @PathVariable Long id,
+            @Valid @RequestBody TeamCreateRequest request) {
+        String email = requireAuthenticatedUser(authentication);
+        return ResponseEntity.ok(teamService.updateTeam(id, email, request));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Map<String, String>> deleteTeam(
+            Authentication authentication,
+            @PathVariable Long id) {
+        String email = requireAuthenticatedUser(authentication);
+        teamService.deleteTeam(id, email);
+        return ResponseEntity.ok(Map.of("message", "Đã xóa đội thành công."));
     }
 
     private String requireAuthenticatedUser(Authentication authentication) {

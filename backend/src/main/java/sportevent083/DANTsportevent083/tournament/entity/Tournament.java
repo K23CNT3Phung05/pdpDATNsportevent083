@@ -20,29 +20,50 @@ public class Tournament {
     private Long id;
 
     @Column(nullable = false, length = 150)
-    private String name; // Tên giải đấu
+    private String name;
+
+    @Column(length = 100)
+    private String sport = "Bóng đá";
+
+    @Column(length = 255)
+    private String location;
+
+    @Column
+    private Double fee = 0.0;
+
+    @Column(length = 500)
+    private String categories = "Hạng mục chung";
 
     @Column(columnDefinition = "TEXT")
-    private String description; // Mô tả chi tiết thể thức, giải thưởng
+    private String description;
+
+    @Column(columnDefinition = "TEXT")
+    private String rules;
+
+    @Column(columnDefinition = "TEXT")
+    private String prizes;
+
+    @Column(name = "image_url", length = 500)
+    private String imageUrl;
 
     @Column(name = "organizer_id", nullable = false)
-    private Long organizerId; // ID của nhà tổ chức (User có role ORGANIZER hoặc ADMIN)
+    private Long organizerId;
 
     @Column(name = "start_date", nullable = false)
-    private LocalDate startDate; // Ngày khởi tranh
+    private LocalDate startDate;
 
     @Column(name = "end_date", nullable = false)
-    private LocalDate endDate; // Ngày kết thúc
+    private LocalDate endDate;
 
     @Column(name = "max_teams", nullable = false)
-    private Integer maxTeams; // Số lượng đội tối đa tham gia
+    private Integer maxTeams;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private TournamentStatus status = TournamentStatus.PENDING;
 
     @Column(name = "rejection_reason", length = 500)
-    private String rejectionReason; // Lý do từ chối nếu Admin không duyệt
+    private String rejectionReason;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -55,9 +76,10 @@ public class Tournament {
         LocalDateTime now = LocalDateTime.now();
         createdAt = now;
         updatedAt = now;
-        if (status == null) {
-            status = TournamentStatus.PENDING;
-        }
+        if (status == null) status = TournamentStatus.PENDING;
+        if (sport == null || sport.isBlank()) sport = "Bóng đá";
+        if (fee == null) fee = 0.0;
+        if (categories == null || categories.isBlank()) categories = "Hạng mục chung";
     }
 
     @PreUpdate

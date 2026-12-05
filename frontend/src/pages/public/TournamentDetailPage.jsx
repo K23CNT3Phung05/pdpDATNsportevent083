@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { API_BASE_URL as API } from "../../services/api";
 
-const API = "/api";
 
 const TOURNAMENT_STATUS = {
   OPEN: "Đang mở đăng ký",
@@ -58,30 +58,6 @@ async function apiRequest(url, options = {}) {
   return data;
 }
 
-// Dữ liệu mẫu dự phòng chi tiết giải đấu
-const FALLBACK_TOURNAMENT_DETAIL = {
-  id: 1,
-  name: "Giải Bóng Đá Đồng Hương Nghệ An 2026",
-  sport: "Bóng đá",
-  location: "Sân Futsal Hoa Lư, Quận 1, TP.HCM",
-  startDate: "2026-05-15",
-  endDate: "2026-05-20",
-  fee: 1500000,
-  status: "OPEN",
-  maxTeams: 16,
-  currentTeams: 10,
-  categories: ["Futsal 5 người", "Sân 7 người"],
-  description: "Giải đấu giao lưu bóng đá phong trào quy tụ 16 đội bóng xuất sắc tranh tài mùa hè 2026.",
-  rules: "Áp dụng luật thi đấu Futsal hiện hành. Mỗi đội đăng ký tối đa 12 cầu thủ, trang phục đồng bộ.",
-  prizes: "Giải Nhất: 10.000.000đ + Cúp + Cờ; Giải Nhì: 5.000.000đ; Giải Ba: 2.000.000đ.",
-  image: "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=800&q=80",
-  registeredTeamsList: [
-    { id: 101, teamName: "FC Phố Núi", captain: "Nguyễn Văn A" },
-    { id: 102, teamName: "FC Sông Lam", captain: "Trần Văn B" },
-    { id: 103, teamName: "FC Thành Vinh", captain: "Lê Văn C" },
-  ]
-};
-
 export default function TournamentDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -105,6 +81,9 @@ export default function TournamentDetailPage() {
   const [regError, setRegError] = useState("");
   const [successResult, setSuccessResult] = useState(null);
 
+  const [matches, setMatches] = useState([]);
+  const [standings, setStandings] = useState([]);
+
   const user = getUser();
   const isLoggedIn = Boolean(getToken() && user);
 
@@ -120,17 +99,24 @@ export default function TournamentDetailPage() {
         // Gọi API: GET /api/tournaments/{id}
         const data = await apiRequest(`/tournaments/${id}`);
         if (active) {
-          setTournament(data || FALLBACK_TOURNAMENT_DETAIL);
+          setTournament(data || null);
+        }
+
+        const [matchesRes, standingsRes] = await Promise.allSettled([
+          apiRequest(`/matches/tournament/${id}`),
+          apiRequest(`/tournaments/${id}/standings`),
+        ]);
+        if (active && matchesRes.status === "fulfilled" && Array.isArray(matchesRes.value)) {
+          setMatches(matchesRes.value);
+        }
+        if (active && standingsRes.status === "fulfilled" && Array.isArray(standingsRes.value)) {
+          setStandings(standingsRes.value);
         }
       } catch (err) {
-        console.warn("Không gọi được API chi tiết giải, dùng dữ liệu mẫu:", err.message);
+        console.warn("Không tải được giải đấu:", err.message);
         if (active) {
-          // Fallback nếu gọi API lỗi hoặc chạy offline
-          setTournament({
-            ...FALLBACK_TOURNAMENT_DETAIL,
-            id: id,
-            name: `Giải đấu phong trào #${id}`
-          });
+          setTournament(null);
+          setError(err.message || "Không tải được dữ liệu giải đấu.");
         }
       } finally {
         if (active) setLoading(false);
@@ -204,22 +190,20 @@ export default function TournamentDetailPage() {
         fee: tournament.fee || tournament.entryFee || 0,
       };
 
-      let result;
-      try {
-        result = await apiRequest("/tournaments/register", {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-      } catch {
-        result = {
-          regCode: "TOUR-" + Math.floor(100000 + Math.random() * 900000),
-          ...payload,
-          tournamentName: tournament.name || tournament.title,
-        };
-      }
+      const result = await apiRequest("/tournaments/register", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
 
       setSuccessResult(result);
       setIsRegistering(false);
+      // Cập nhật lại danh sách đội đăng ký mới nhất
+      try {
+        const updated = await apiRequest(`/tournaments/${id}`);
+        if (updated) setTournament(updated);
+      } catch {
+        // ignore refresh error
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setRegError(err.message || "Đăng ký thất bại. Vui lòng thử lại.");
@@ -236,6 +220,10 @@ export default function TournamentDetailPage() {
     );
   }
 
+  if (!tournament) {
+    return <div className="se-detail-page"><div className="se-container rounded-2xl border border-slate-200 bg-white p-8 text-center"><h1 className="text-xl font-black text-slate-900">Không tìm thấy dữ liệu giải đấu</h1><p className="mt-2 text-sm text-slate-600">{error || "Giải này chưa được Ban Tổ Chức đăng lên hệ thống."}</p><Link to="/tournaments" className="mt-5 inline-flex rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white">Quay lại danh sách giải</Link></div></div>;
+  }
+
   return (
     <div className="se-detail-page">
       <style>{`
@@ -249,7 +237,7 @@ export default function TournamentDetailPage() {
           min-height: 100vh;
           background: var(--bg);
           color: var(--text);
-          font-family: 'Inter', system-ui, sans-serif;
+          font-family: var(--se-font);
           padding: 40px 20px;
         }
 
@@ -546,6 +534,63 @@ export default function TournamentDetailPage() {
                       </ul>
                     ) : (
                       <p className="se-muted" style={{ margin: 0 }}>Chưa có đội nào đăng ký hoặc danh sách đang cập nhật.</p>
+                    )}
+                  </div>
+
+                  <div className="se-box">
+                    <h3>Lịch thi đấu & Kết quả</h3>
+                    {matches.length > 0 ? (
+                      <div style={{ display: "grid", gap: 10 }}>
+                        {matches.map((m) => (
+                          <div key={m.id} style={{ background: "#fff", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                            <div>
+                              <div style={{ fontSize: 12, color: "var(--primary)", fontWeight: 700 }}>{m.roundName || "Vòng bảng"} · {m.location || "Sân thi đấu"}</div>
+                              <div style={{ fontWeight: 700, fontSize: 14, marginTop: 2 }}>
+                                {m.team1Name} {m.status === "COMPLETED" ? `${m.team1Score ?? 0} - ${m.team2Score ?? 0}` : "vs"} {m.team2Name}
+                              </div>
+                            </div>
+                            <span style={{ fontSize: 12, fontWeight: 700, padding: "3px 10px", borderRadius: 99, background: m.status === "COMPLETED" ? "#dcfce7" : "#e0f2fe", color: m.status === "COMPLETED" ? "#166534" : "#075985" }}>
+                              {m.status === "COMPLETED" ? "Đã kết thúc" : (m.matchTime ? new Date(m.matchTime).toLocaleString("vi-VN") : "Chờ thi đấu")}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="se-muted" style={{ margin: 0 }}>Lịch thi đấu đang được Ban Tổ Chức cập nhật.</p>
+                    )}
+                  </div>
+
+                  <div className="se-box">
+                    <h3>Bảng xếp hạng</h3>
+                    {standings.length > 0 ? (
+                      <div style={{ overflowX: "auto" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
+                          <thead>
+                            <tr style={{ borderBottom: "1px solid var(--border)", color: "var(--muted)" }}>
+                              <th style={{ padding: "8px 6px" }}>#</th>
+                              <th style={{ padding: "8px 6px" }}>Đội</th>
+                              <th style={{ padding: "8px 6px" }}>Trận</th>
+                              <th style={{ padding: "8px 6px" }}>T/H/B</th>
+                              <th style={{ padding: "8px 6px" }}>HS</th>
+                              <th style={{ padding: "8px 6px" }}>Điểm</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {standings.map((row, idx) => (
+                              <tr key={row.teamName} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                                <td style={{ padding: "8px 6px", fontWeight: 700 }}>{idx + 1}</td>
+                                <td style={{ padding: "8px 6px", fontWeight: 700 }}>{row.teamName}</td>
+                                <td style={{ padding: "8px 6px" }}>{row.played}</td>
+                                <td style={{ padding: "8px 6px" }}>{row.won}/{row.drawn}/{row.lost}</td>
+                                <td style={{ padding: "8px 6px" }}>{row.goalDifference}</td>
+                                <td style={{ padding: "8px 6px", fontWeight: 800, color: "var(--primary)" }}>{row.points}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="se-muted" style={{ margin: 0 }}>Chưa có dữ liệu bảng xếp hạng.</p>
                     )}
                   </div>
                 </div>

@@ -1,9 +1,18 @@
 import React, { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
 import { Mail, Lock, ArrowLeft, Volleyball, Eye, EyeOff } from "lucide-react";
+import { API_BASE_URL } from "../../services/api";
+
+const DEMO_ACCOUNTS = [
+  { label: "Khách hàng", email: "customer@sportevent.vn", pass: "Customer@123" },
+  { label: "Chủ sân", email: "owner@sportevent.vn", pass: "Owner@123" },
+  { label: "Ban tổ chức", email: "organizer@sportevent.vn", pass: "Organizer@123" },
+  { label: "Admin", email: "admin@sportevent.vn", pass: "Admin@123" },
+];
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -15,59 +24,53 @@ export default function LoginPage() {
     setError("");
     setLoading(true);
 
-    const loginRequest = {
-      email: email,
-      password: password
-    };
-
     try {
-      const response = await fetch("http://localhost:8080/api/auth/login", {
+      const response = await fetch(`${API_BASE_URL}/auth/login`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(loginRequest),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
       });
 
       const data = await response.json();
 
       if (response.ok) {
-        // Lưu token và role chuẩn xác theo cấu trúc response của backend
-        if (data.token) {
-          localStorage.setItem("token", data.token);
-        }
-        if (data.role) {
-          localStorage.setItem("role", data.role);
-        }
+        if (data.token) localStorage.setItem("token", data.token);
+        if (data.role) localStorage.setItem("role", data.role);
 
-        // Lưu thông tin user (bao gồm fullName để hiển thị trên Header)
         localStorage.setItem("user", JSON.stringify({
+          id: data.userId,
           userId: data.userId,
           fullName: data.fullName,
-          email: data.email
+          email: data.email,
+          role: data.role,
         }));
 
-        // PHÂN QUYỀN ĐIỀU HƯỚNG
-        if (data.role === "ADMIN" || data.role === "ROLE_ADMIN") {
+        const redirectFrom = location.state?.from;
+        if (redirectFrom && redirectFrom !== "/login" && redirectFrom !== "/register") {
+          navigate(redirectFrom, { replace: true });
+        } else if (data.role === "ADMIN" || data.role === "ROLE_ADMIN") {
           navigate("/admin/dashboard");
+        } else if (data.role === "OWNER" || data.role === "ROLE_OWNER") {
+          navigate("/owner/dashboard");
+        } else if (data.role === "ORGANIZER" || data.role === "ROLE_ORGANIZER") {
+          navigate("/organizer/dashboard");
         } else {
-          navigate("/"); // Chuyển về trang chủ, header sẽ tự động nhận diện user
+          navigate("/");
         }
       } else {
         setError(data.message || "Tài khoản hoặc mật khẩu không chính xác!");
       }
     } catch (err) {
       console.error("Lỗi đăng nhập:", err);
-      setError("Không thể kết nối tới server Backend Spring Boot (http://localhost:8080)!");
+      setError("Không thể kết nối tới máy chủ. Vui lòng thử lại sau.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{ backgroundColor: '#090d16', minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '20px', fontFamily: 'Inter, system-ui, sans-serif', color: '#f8fafc' }}>
-      <div style={{ backgroundColor: '#111827', border: '1px solid #1f2937', borderRadius: '24px', maxWidth: '420px', width: '100%', padding: '36px', boxShadow: '0 25px 50px rgba(0,0,0,0.5)', position: 'relative' }}>
-        
+    <div style={{ backgroundColor: '#090d16', minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '20px', fontFamily: 'var(--se-font)', color: '#f8fafc' }}>
+      <div style={{ backgroundColor: '#111827', border: '1px solid #1f2937', borderRadius: '24px', maxWidth: '440px', width: '100%', padding: '36px', boxShadow: '0 25px 50px rgba(0,0,0,0.5)', position: 'relative' }}>
         <button onClick={() => navigate("/")} style={{ position: 'absolute', top: '24px', left: '24px', background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: '600' }}>
           <ArrowLeft size={16} /> Trang chủ
         </button>
@@ -91,10 +94,10 @@ export default function LoginPage() {
             <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '6px' }}>EMAIL</label>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <Mail size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <input 
-                type="email" 
-                placeholder="user@gmail.com" 
-                value={email} 
+              <input
+                type="email"
+                placeholder="user@gmail.com"
+                value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '12px 12px 12px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
                 required
@@ -106,10 +109,10 @@ export default function LoginPage() {
             <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '6px' }}>MẬT KHẨU</label>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <Lock size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <input 
-                type={showPassword ? "text" : "password"} 
-                placeholder="••••••••" 
-                value={password} 
+              <input
+                type={showPassword ? "text" : "password"}
+                placeholder="••••••••"
+                value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '12px 40px 12px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
                 required
@@ -120,8 +123,8 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <button 
-            type="submit" 
+          <button
+            type="submit"
             disabled={loading}
             style={{ width: '100%', backgroundColor: '#10b981', color: '#fff', border: 'none', padding: '13px', borderRadius: '10px', fontWeight: '800', fontSize: '14px', cursor: 'pointer', marginTop: '6px', boxShadow: '0 4px 15px rgba(16,185,129,0.3)', opacity: loading ? 0.7 : 1 }}
           >
@@ -129,10 +132,27 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div style={{ textAlign: 'center', marginTop: '20px', fontSize: '13px', color: '#9ca3af' }}>
-          Chưa có tài khoản? <Link to="/register" style={{ color: '#10b981', fontWeight: '700', textDecoration: 'none' }}>Đăng ký ngay</Link>
+        <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid #1f2937' }}>
+          <div style={{ fontSize: '11px', fontWeight: '700', color: '#6b7280', marginBottom: '8px', textAlign: 'center', textTransform: 'uppercase' }}>
+            Điền nhanh tài khoản mẫu
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+            {DEMO_ACCOUNTS.map((acc) => (
+              <button
+                key={acc.label}
+                type="button"
+                onClick={() => { setEmail(acc.email); setPassword(acc.pass); }}
+                style={{ backgroundColor: '#1f2937', border: '1px solid #374151', color: '#d1d5db', padding: '7px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+              >
+                {acc.label}
+              </button>
+            ))}
+          </div>
         </div>
 
+        <div style={{ textAlign: 'center', marginTop: '18px', fontSize: '13px', color: '#9ca3af' }}>
+          Chưa có tài khoản? <Link to="/register" style={{ color: '#10b981', fontWeight: '700', textDecoration: 'none' }}>Đăng ký ngay</Link>
+        </div>
       </div>
     </div>
   );

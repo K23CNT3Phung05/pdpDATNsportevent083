@@ -1,4 +1,5 @@
 package sportevent083.DANTsportevent083.auth.service;
+
 import jakarta.transaction.Transactional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -31,7 +32,7 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
     }
 
-    // 1. Đăng ký tài khoản
+    // 1. Đăng ký tài khoản (hỗ trợ CUSTOMER, OWNER, ORGANIZER; không cho phép tự đăng ký ADMIN)
     @Transactional
     public AuthResponse register(UserCreateRequest request) {
         String cleanEmail = request.email().trim().toLowerCase();
@@ -44,17 +45,21 @@ public class AuthService {
             throw new IllegalArgumentException("Số điện thoại này đã được sử dụng.");
         }
 
+        UserRole requestedRole = request.role() == null ? UserRole.CUSTOMER : request.role();
+        if (requestedRole == UserRole.ADMIN) {
+            throw new IllegalArgumentException("Không thể tự đăng ký tài khoản Quản trị viên (ADMIN).");
+        }
+
         User user = new User();
         user.setFullName(request.fullName().trim());
         user.setEmail(cleanEmail);
-        user.setPhone(request.phone() != null ? request.phone().trim() : null);
+        user.setPhone(request.phone() != null && !request.phone().isBlank() ? request.phone().trim() : null);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
-        user.setRole(UserRole.CUSTOMER);
+        user.setRole(requestedRole);
         user.setStatus(UserStatus.ACTIVE);
 
         User savedUser = userRepository.save(user);
 
-        // Sinh token đăng nhập tự động ngay sau khi đăng ký thành công
         String token = createNewToken(savedUser.getId());
 
         return new AuthResponse(
@@ -78,12 +83,14 @@ public class AuthService {
         if (user.getStatus() == UserStatus.LOCKED) {
             throw new IllegalStateException("Tài khoản của bạn hiện đã bị khóa.");
         }
+        if (user.getStatus() == UserStatus.REJECTED) {
+            throw new IllegalStateException("Tài khoản của bạn đã bị từ chối kích hoạt.");
+        }
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new IllegalArgumentException("Email hoặc mật khẩu không chính xác.");
         }
 
-        // Sinh session token mới lưu vào DB
         String token = createNewToken(user.getId());
 
         return new AuthResponse(
@@ -99,21 +106,29 @@ public class AuthService {
     // 3. Đăng xuất (Thu hồi Token)
     @Transactional
     public void logout(LogoutRequest request) {
-        UserToken userToken = userTokenRepository.findByTokenAndIsRevokedFalse(request.token())
+        if (request == null || request.token() == null || request.token().isBlank()) {
+            throw new IllegalArgumentException("Token không được để trống.");
+        }
+        revokeToken(request.token());
+    }
+
+    @Transactional
+    public void revokeToken(String rawToken) {
+        String cleanToken = rawToken.startsWith("Bearer ") ? rawToken.substring(7).trim() : rawToken.trim();
+        UserToken userToken = userTokenRepository.findByTokenAndIsRevokedFalse(cleanToken)
                 .orElseThrow(() -> new IllegalArgumentException("Token không hợp lệ hoặc đã thu hồi."));
 
         userToken.setIsRevoked(true);
         userTokenRepository.save(userToken);
     }
 
-    // Hàm tiện ích sinh token
     private String createNewToken(Long userId) {
-        String tokenValue = "AUTH-" + UUID.randomUUID().toString();
+        String tokenValue = "AUTH-" + UUID.randomUUID();
 
         UserToken token = new UserToken();
         token.setUserId(userId);
         token.setToken(tokenValue);
-        token.setExpiryDate(LocalDateTime.now().plusDays(7)); // Hạn 7 ngày
+        token.setExpiryDate(LocalDateTime.now().plusDays(7));
         token.setIsRevoked(false);
 
         userTokenRepository.save(token);

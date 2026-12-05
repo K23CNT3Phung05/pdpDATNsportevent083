@@ -50,6 +50,22 @@ public class User {
     @Column(nullable = false, length = 20)
     private UserStatus status = UserStatus.PENDING;
 
+    @Column(name = "business_name", length = 150)
+    private String businessName;
+
+    @Column(name = "business_address", length = 255)
+    private String businessAddress;
+
+    @Column(name = "tax_code", length = 30)
+    private String taxCode;
+
+    @Column(name = "owner_verification_note", length = 500)
+    private String ownerVerificationNote;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "owner_verification_status", length = 24)
+    private OwnerVerificationStatus ownerVerificationStatus = OwnerVerificationStatus.NOT_SUBMITTED;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -69,6 +85,9 @@ public class User {
 
         if (status == null) {
             status = UserStatus.PENDING;
+        }
+        if (ownerVerificationStatus == null) {
+            ownerVerificationStatus = OwnerVerificationStatus.NOT_SUBMITTED;
         }
     }
 

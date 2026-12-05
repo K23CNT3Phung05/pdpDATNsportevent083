@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { API_BASE_URL as API } from "../../services/api";
 
-const API = "/api";
 
 const TOURNAMENT_STATUS = {
   OPEN: "Đang mở đăng ký",
@@ -62,6 +62,7 @@ export default function TournamentsPage() {
   const navigate = useNavigate();
 
   const [tournaments, setTournaments] = useState([]);
+  const [sports, setSports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -123,6 +124,8 @@ export default function TournamentsPage() {
 
   useEffect(() => {
     fetchTournaments();
+    fetch(`${API}/sports`).then((response) => response.ok ? response.json() : [])
+      .then((items) => { if (Array.isArray(items)) setSports(items); }).catch(() => {});
   }, []);
 
   // =========================================================================
@@ -247,7 +250,7 @@ export default function TournamentsPage() {
           min-height: 100vh;
           background: var(--bg);
           color: var(--text);
-          font-family: 'Inter', system-ui, -apple-system, sans-serif;
+          font-family: var(--se-font);
         }
 
         .se-container {
@@ -497,9 +500,7 @@ export default function TournamentsPage() {
                 onChange={(e) => setSelectedSport(e.target.value)}
               >
                 <option value="">Tất cả môn</option>
-                <option value="Bóng đá">Bóng đá</option>
-                <option value="Cầu lông">Cầu lông</option>
-                <option value="Pickleball">Pickleball</option>
+                {sports.map((sport) => <option key={sport.id} value={sport.name}>{sport.name}</option>)}
               </select>
 
               <select

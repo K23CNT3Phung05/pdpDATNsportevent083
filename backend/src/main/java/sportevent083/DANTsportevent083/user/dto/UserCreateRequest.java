@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import sportevent083.DANTsportevent083.user.entity.UserRole;
 
 public record UserCreateRequest(
 
@@ -17,13 +18,18 @@ public record UserCreateRequest(
         String email,
 
         @NotBlank(message = "Mật khẩu không được để trống")
-        @Size(min = 8, max = 72, message = "Mật khẩu phải từ 8 đến 72 ký tự")
+        @Size(min = 6, max = 72, message = "Mật khẩu phải từ 6 đến 72 ký tự")
         String password,
 
         @Pattern(
                 regexp = "^$|^[0-9+() .-]{8,20}$",
                 message = "Số điện thoại không hợp lệ"
         )
-        String phone
+        String phone,
+
+        UserRole role
 ) {
+    public UserCreateRequest(String fullName, String email, String password, String phone) {
+        this(fullName, email, password, phone, UserRole.CUSTOMER);
+    }
 }

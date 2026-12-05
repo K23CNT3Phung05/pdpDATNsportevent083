@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { API_BASE_URL as API } from "../../services/api";
 
-const API = "/api";
 
 const CATEGORIES = [
   { key: "ALL", label: "Tất cả" },
@@ -142,7 +142,7 @@ export default function NewsPage() {
           min-height: 100vh;
           background: var(--bg);
           color: var(--text);
-          font-family: 'Inter', system-ui, -apple-system, sans-serif;
+          font-family: var(--se-font);
         }
 
         .se-container {

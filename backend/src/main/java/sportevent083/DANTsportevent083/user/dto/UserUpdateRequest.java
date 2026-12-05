@@ -16,6 +16,18 @@ public record UserUpdateRequest(
         String email,
 
         @Size(max = 20, message = "Số điện thoại tối đa 20 ký tự")
-        String phone
+        String phone,
+
+        @Size(max = 150, message = "Tên cơ sở tối đa 150 ký tự")
+        String businessName,
+
+        @Size(max = 255, message = "Địa chỉ kinh doanh tối đa 255 ký tự")
+        String businessAddress,
+
+        @Size(max = 30, message = "Mã số thuế tối đa 30 ký tự")
+        String taxCode
 ) {
+    public UserUpdateRequest(String fullName, String email, String phone) {
+        this(fullName, email, phone, null, null, null);
+    }
 }

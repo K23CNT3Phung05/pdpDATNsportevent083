@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import sportevent083.DANTsportevent083.shop.entity.FulfillmentType;
 
 public record ProductCreateRequest(
 
@@ -22,6 +23,18 @@ public record ProductCreateRequest(
         @Min(value = 0, message = "Số lượng tồn kho không được âm")
         Integer stockQuantity,
 
-        String imageUrl
+        String imageUrl,
+
+        @Size(max = 80)
+        String category,
+
+        @Size(max = 80)
+        String brand,
+
+        Long venueId,
+        FulfillmentType fulfillmentType
 ) {
+    public ProductCreateRequest(String name, String description, Double price, Integer stockQuantity, String imageUrl) {
+        this(name, description, price, stockQuantity, imageUrl, null, null, null, null);
+    }
 }

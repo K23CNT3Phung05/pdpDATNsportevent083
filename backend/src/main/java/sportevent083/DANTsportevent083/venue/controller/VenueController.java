@@ -12,10 +12,10 @@ import sportevent083.DANTsportevent083.venue.dto.VenueUpdateRequest;
 import sportevent083.DANTsportevent083.venue.service.VenueService;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/venues")
-@CrossOrigin(origins = "http://localhost:5173")
 public class VenueController {
 
     private final VenueService venueService;
@@ -24,19 +24,19 @@ public class VenueController {
         this.venueService = venueService;
     }
 
-    // 1. Lấy danh sách sân đã được duyệt (Public cho tất cả mọi người xem)
     @GetMapping
-    public ResponseEntity<List<VenueResponse>> getApprovedVenues() {
-        return ResponseEntity.ok(venueService.getApprovedVenues());
+    public ResponseEntity<List<VenueResponse>> getApprovedVenues(
+            @RequestParam(required = false) String sport,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String province) {
+        return ResponseEntity.ok(venueService.getApprovedVenues(sport, keyword, province));
     }
 
-    // 2. Xem chi tiết 1 sân theo ID
     @GetMapping("/{id}")
     public ResponseEntity<VenueResponse> getVenueById(@PathVariable Long id) {
         return ResponseEntity.ok(venueService.getVenueById(id));
     }
 
-    // 3. Chủ sân tạo sân mới (Yêu cầu đăng nhập)
     @PostMapping
     public ResponseEntity<VenueResponse> createVenue(
             Authentication authentication,
@@ -46,7 +46,6 @@ public class VenueController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    // 4. Chủ sân cập nhật thông tin sân
     @PutMapping("/{id}")
     public ResponseEntity<VenueResponse> updateVenue(
             Authentication authentication,
@@ -57,7 +56,15 @@ public class VenueController {
         return ResponseEntity.ok(response);
     }
 
-    // 5. Lấy danh sách sân thuộc sở hữu của chủ sân đang đăng nhập
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Map<String, String>> deleteVenue(
+            Authentication authentication,
+            @PathVariable Long id) {
+        String email = requireAuthenticatedUser(authentication);
+        venueService.deleteVenue(id, email);
+        return ResponseEntity.ok(Map.of("message", "Đã lưu trữ sân. Lịch sử đặt sân được giữ nguyên."));
+    }
+
     @GetMapping("/my-venues")
     public ResponseEntity<List<VenueResponse>> getMyVenues(Authentication authentication) {
         String email = requireAuthenticatedUser(authentication);
@@ -65,7 +72,6 @@ public class VenueController {
         return ResponseEntity.ok(venues);
     }
 
-    // Hàm tiện ích kiểm tra xác thực người dùng
     private String requireAuthenticatedUser(Authentication authentication) {
         if (authentication == null
                 || !authentication.isAuthenticated()

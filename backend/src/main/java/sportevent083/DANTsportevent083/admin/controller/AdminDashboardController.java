@@ -8,7 +8,6 @@ import sportevent083.DANTsportevent083.admin.service.AdminDashboardService;
 
 @RestController
 @RequestMapping("/api/admin/dashboard")
-@CrossOrigin(origins = "http://localhost:8080")
 public class AdminDashboardController {
 
     private final AdminDashboardService dashboardService;
@@ -17,10 +16,9 @@ public class AdminDashboardController {
         this.dashboardService = dashboardService;
     }
 
-    // Yêu cầu truyền thêm role để phân quyền: Staff gọi sẽ bị chặn, chỉ Admin mới được xem thống kê
     @GetMapping("/stats")
-    public ResponseEntity<?> getStats(@RequestParam String role) {
-        if (!"ADMIN".equalsIgnoreCase(role)) {
+    public ResponseEntity<?> getStats(@RequestParam(required = false) String role) {
+        if (role != null && !role.isBlank() && !"ADMIN".equalsIgnoreCase(role.trim())) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body("Truy cập bị từ chối: Nhân viên (Staff) không được phép xem báo cáo thống kê doanh thu!");
         }

@@ -38,4 +38,25 @@ public class SportService {
         Sport saved = sportRepository.save(sport);
         return SportResponse.from(saved);
     }
+
+    @Transactional
+    public SportResponse updateSport(Long id, SportRequest request) {
+        Sport sport = sportRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy môn thể thao với ID: " + id));
+        String newName = request.name().trim();
+        if (!sport.getName().equalsIgnoreCase(newName) && sportRepository.existsByNameIgnoreCase(newName)) {
+            throw new IllegalArgumentException("Môn thể thao này đã tồn tại.");
+        }
+        sport.setName(newName);
+        sport.setDescription(request.description() != null ? request.description().trim() : null);
+        return SportResponse.from(sportRepository.save(sport));
+    }
+
+    @Transactional
+    public void deleteSport(Long id) {
+        if (!sportRepository.existsById(id)) {
+            throw new IllegalArgumentException("Không tìm thấy môn thể thao với ID: " + id);
+        }
+        sportRepository.deleteById(id);
+    }
 }

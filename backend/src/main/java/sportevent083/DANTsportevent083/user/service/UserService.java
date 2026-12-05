@@ -2,33 +2,34 @@ package sportevent083.DANTsportevent083.user.service;
 
 import jakarta.transaction.Transactional;
 import jakarta.validation.Valid;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-
+import sportevent083.DANTsportevent083.user.dto.PasswordChangeRequest;
 import sportevent083.DANTsportevent083.user.dto.UserResponse;
 import sportevent083.DANTsportevent083.user.dto.UserUpdateRequest;
 import sportevent083.DANTsportevent083.user.entity.User;
+import sportevent083.DANTsportevent083.user.entity.UserRole;
+import sportevent083.DANTsportevent083.user.entity.OwnerVerificationStatus;
 import sportevent083.DANTsportevent083.user.repository.UserRepository;
+
+import java.util.Objects;
 
 @Service
 public class UserService {
 
     private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
 
-    public UserService(UserRepository userRepository) {
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
-    /**
-     * Lấy thông tin tài khoản theo email đang đăng nhập.
-     */
     public UserResponse getMyProfile(String email) {
         User user = findUserByEmail(email);
         return UserResponse.from(user);
     }
 
-    /**
-     * Cập nhật thông tin cá nhân.
-     */
     @Transactional
     public UserResponse updateMyProfile(
             String email,
@@ -38,36 +39,62 @@ public class UserService {
 
         String newEmail = request.email().trim().toLowerCase();
 
-        // Kiểm tra email mới có thuộc tài khoản khác không.
         if (!user.getEmail().equalsIgnoreCase(newEmail)
                 && userRepository.existsByEmailIgnoreCase(newEmail)) {
-            throw new IllegalArgumentException(
-                    "Email đã được sử dụng bởi tài khoản khác."
-            );
+            throw new IllegalArgumentException("Email đã được sử dụng bởi tài khoản khác.");
+        }
+
+        String phone = request.phone();
+        String cleanPhone = (phone == null || phone.isBlank()) ? null : phone.trim();
+        if (cleanPhone != null && !cleanPhone.equals(user.getPhone())
+                && userRepository.existsByPhone(cleanPhone)) {
+            throw new IllegalArgumentException("Số điện thoại đã được sử dụng bởi tài khoản khác.");
         }
 
         user.setFullName(request.fullName().trim());
         user.setEmail(newEmail);
+        user.setPhone(cleanPhone);
 
-        String phone = request.phone();
-        user.setPhone(
-                phone == null || phone.isBlank()
-                        ? null
-                        : phone.trim()
-        );
+        if (user.getRole() == UserRole.OWNER
+                && (request.businessName() != null || request.businessAddress() != null || request.taxCode() != null)) {
+            String businessName = request.businessName() == null ? user.getBusinessName() : clean(request.businessName());
+            String businessAddress = request.businessAddress() == null ? user.getBusinessAddress() : clean(request.businessAddress());
+            String taxCode = request.taxCode() == null ? user.getTaxCode() : clean(request.taxCode());
+            boolean changed = !Objects.equals(user.getBusinessName(), businessName)
+                    || !Objects.equals(user.getBusinessAddress(), businessAddress)
+                    || !Objects.equals(user.getTaxCode(), taxCode);
+            user.setBusinessName(businessName);
+            user.setBusinessAddress(businessAddress);
+            user.setTaxCode(taxCode);
+            if (changed || user.getOwnerVerificationStatus() == OwnerVerificationStatus.REJECTED) {
+                boolean complete = businessName != null && businessAddress != null && taxCode != null;
+                user.setOwnerVerificationStatus(complete ? OwnerVerificationStatus.PENDING : OwnerVerificationStatus.NOT_SUBMITTED);
+                user.setOwnerVerificationNote(null);
+            }
+        }
 
         User updatedUser = userRepository.save(user);
-
         return UserResponse.from(updatedUser);
     }
 
-    /**
-     * Tìm tài khoản theo email.
-     */
+    @Transactional
+    public void changePassword(String email, PasswordChangeRequest request) {
+        User user = findUserByEmail(email);
+
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new IllegalArgumentException("Mật khẩu hiện tại không chính xác.");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        userRepository.save(user);
+    }
+
     private User findUserByEmail(String email) {
         return userRepository.findByEmailIgnoreCase(email.trim())
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Không tìm thấy tài khoản người dùng."
-                ));
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản người dùng."));
+    }
+
+    private String clean(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

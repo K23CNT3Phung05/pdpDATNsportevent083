@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import sportevent083.DANTsportevent083.payment.entity.PaymentMethod;
+import sportevent083.DANTsportevent083.payment.entity.PaymentStatus;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -20,23 +22,49 @@ public class Booking {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "booking_code", length = 30, unique = true)
+    private String bookingCode;
+
     @Column(name = "user_id", nullable = false)
-    private Long userId; // ID khách hàng đặt sân
+    private Long userId;
 
     @Column(name = "venue_id", nullable = false)
-    private Long venueId; // ID cơ sở sân được đặt
+    private Long venueId;
 
     @Column(name = "booking_date", nullable = false)
-    private LocalDate bookingDate; // Ngày đặt sân
+    private LocalDate bookingDate;
 
     @Column(name = "start_time", nullable = false)
-    private LocalTime startTime; // Giờ bắt đầu
+    private LocalTime startTime;
 
     @Column(name = "end_time", nullable = false)
-    private LocalTime endTime; // Giờ kết thúc
+    private LocalTime endTime;
+
+    @Column(name = "time_slot", length = 50)
+    private String timeSlot;
+
+    @Column(name = "customer_name", length = 120)
+    private String customerName;
+
+    @Column(name = "customer_phone", length = 25)
+    private String customerPhone;
+
+    @Column(name = "customer_email", length = 150)
+    private String customerEmail;
+
+    @Column(length = 500)
+    private String note;
 
     @Column(name = "total_price", nullable = false)
-    private Double totalPrice; // Tổng tiền thanh toán (VNĐ)
+    private Double totalPrice;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", nullable = false, length = 30)
+    private PaymentMethod paymentMethod = PaymentMethod.CASH;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_status", nullable = false, length = 20)
+    private PaymentStatus paymentStatus = PaymentStatus.PENDING;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -53,9 +81,9 @@ public class Booking {
         LocalDateTime now = LocalDateTime.now();
         createdAt = now;
         updatedAt = now;
-        if (status == null) {
-            status = BookingStatus.PENDING;
-        }
+        if (status == null) status = BookingStatus.PENDING;
+        if (paymentMethod == null) paymentMethod = PaymentMethod.CASH;
+        if (paymentStatus == null) paymentStatus = PaymentStatus.PENDING;
     }
 
     @PreUpdate

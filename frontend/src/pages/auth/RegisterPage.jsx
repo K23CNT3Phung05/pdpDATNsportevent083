@@ -1,15 +1,17 @@
 import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { Mail, Lock, User, Phone, ArrowLeft, Volleyball } from "lucide-react";
+import { Mail, Lock, User, Phone, ArrowLeft, Volleyball, Shield } from "lucide-react";
+import { API_BASE_URL } from "../../services/api";
 
 export default function RegisterPage() {
   const navigate = useNavigate();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [role, setRole] = useState("CUSTOMER");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  
+
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
@@ -19,6 +21,11 @@ export default function RegisterPage() {
     setError("");
     setSuccess("");
 
+    if (password.length < 6) {
+      setError("Mật khẩu phải có ít nhất 6 ký tự!");
+      return;
+    }
+
     if (password !== confirmPassword) {
       setError("Mật khẩu xác nhận không trùng khớp!");
       return;
@@ -26,52 +33,56 @@ export default function RegisterPage() {
 
     setLoading(true);
 
-    // Chuẩn bị payload khớp với UserCreateRequest DTO ở backend
     const userCreateRequest = {
-      fullName: fullName,
-      email: email,
+      fullName,
+      email,
       phone: phoneNumber,
-      password: password
+      password,
+      role,
     };
 
     try {
-      const response = await fetch("http://localhost:8080/api/auth/register", {
+      const response = await fetch(`${API_BASE_URL}/auth/register`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(userCreateRequest),
       });
 
       const data = await response.json();
 
       if (response.status === 201 || response.ok) {
-        // Lưu token nếu AuthResponse tự động đăng nhập
-        if (data.accessToken || data.token) {
-          localStorage.setItem("token", data.accessToken || data.token);
+        if (data.token) {
+          localStorage.setItem("token", data.token);
           if (data.role) localStorage.setItem("role", data.role);
-          if (data.user) localStorage.setItem("user", JSON.stringify(data.user));
+          localStorage.setItem("user", JSON.stringify({
+            id: data.userId,
+            userId: data.userId,
+            fullName: data.fullName,
+            email: data.email,
+            role: data.role,
+          }));
         }
 
         setSuccess("Tạo tài khoản thành công! Đang chuyển hướng...");
         setTimeout(() => {
-          navigate("/login");
-        }, 1200);
+          if (data.role === "OWNER") navigate("/owner/dashboard");
+          else if (data.role === "ORGANIZER") navigate("/organizer/dashboard");
+          else navigate("/");
+        }, 900);
       } else {
         setError(data.message || "Đăng ký thất bại. Vui lòng kiểm tra lại dữ liệu!");
       }
     } catch (err) {
       console.error("Lỗi đăng ký:", err);
-      setError("Không thể kết nối đến máy chủ Backend (http://localhost:8080). Hãy kiểm tra lại Server Spring Boot!");
+      setError("Không thể kết nối tới máy chủ. Vui lòng thử lại sau.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{ backgroundColor: '#090d16', minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '20px', fontFamily: 'Inter, system-ui, sans-serif', color: '#f8fafc' }}>
-      <div style={{ backgroundColor: '#111827', border: '1px solid #1f2937', borderRadius: '24px', maxWidth: '440px', width: '100%', padding: '36px', boxShadow: '0 25px 50px rgba(0,0,0,0.5)', position: 'relative' }}>
-        
+    <div style={{ backgroundColor: '#090d16', minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '20px', fontFamily: 'var(--se-font)', color: '#f8fafc' }}>
+      <div style={{ backgroundColor: '#111827', border: '1px solid #1f2937', borderRadius: '24px', maxWidth: '460px', width: '100%', padding: '36px', boxShadow: '0 25px 50px rgba(0,0,0,0.5)', position: 'relative' }}>
         <button onClick={() => navigate("/")} style={{ position: 'absolute', top: '24px', left: '24px', background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: '600' }}>
           <ArrowLeft size={16} /> Trang chủ
         </button>
@@ -101,10 +112,10 @@ export default function RegisterPage() {
             <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>HỌ VÀ TÊN</label>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <User size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <input 
-                type="text" 
-                placeholder="Nguyễn Văn A" 
-                value={fullName} 
+              <input
+                type="text"
+                placeholder="Nguyễn Văn A"
+                value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '11px 11px 11px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
                 required
@@ -116,10 +127,10 @@ export default function RegisterPage() {
             <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>EMAIL</label>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <Mail size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <input 
-                type="email" 
-                placeholder="user@gmail.com" 
-                value={email} 
+              <input
+                type="email"
+                placeholder="user@gmail.com"
+                value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '11px 11px 11px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
                 required
@@ -131,10 +142,10 @@ export default function RegisterPage() {
             <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>SỐ ĐIỆN THOẠI</label>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <Phone size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <input 
-                type="tel" 
-                placeholder="0987654321" 
-                value={phoneNumber} 
+              <input
+                type="tel"
+                placeholder="0987654321"
+                value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
                 style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '11px 11px 11px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
               />
@@ -142,13 +153,29 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>MẬT KHẨU</label>
+            <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>LOẠI TÀI KHOẢN</label>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <Shield size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '11px 11px 11px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
+              >
+                <option value="CUSTOMER">Khách hàng (Đặt sân, tham gia giải, mua sắm)</option>
+                <option value="OWNER">Chủ sân thể thao (Đăng & quản lý cơ sở sân)</option>
+                <option value="ORGANIZER">Ban tổ chức (Tạo & điều hành giải đấu)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>MẬT KHẨU (Tối thiểu 6 ký tự)</label>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <Lock size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <input 
-                type="password" 
-                placeholder="••••••••" 
-                value={password} 
+              <input
+                type="password"
+                placeholder="••••••••"
+                value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '11px 11px 11px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
                 required
@@ -160,10 +187,10 @@ export default function RegisterPage() {
             <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>XÁC NHẬN MẬT KHẨU</label>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <Lock size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <input 
-                type="password" 
-                placeholder="••••••••" 
-                value={confirmPassword} 
+              <input
+                type="password"
+                placeholder="••••••••"
+                value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '11px 11px 11px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
                 required
@@ -171,8 +198,8 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          <button 
-            type="submit" 
+          <button
+            type="submit"
             disabled={loading}
             style={{ width: '100%', backgroundColor: '#10b981', color: '#fff', border: 'none', padding: '13px', borderRadius: '12px', fontWeight: '800', fontSize: '14px', cursor: 'pointer', marginTop: '6px', boxShadow: '0 4px 15px rgba(16,185,129,0.3)', opacity: loading ? 0.7 : 1 }}
           >
@@ -183,7 +210,6 @@ export default function RegisterPage() {
         <div style={{ textAlign: 'center', marginTop: '20px', fontSize: '13px', color: '#9ca3af' }}>
           Đã có tài khoản? <Link to="/login" style={{ color: '#10b981', fontWeight: '700', textDecoration: 'none' }}>Đăng nhập</Link>
         </div>
-
       </div>
     </div>
   );

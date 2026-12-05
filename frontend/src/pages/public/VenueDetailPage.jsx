@@ -1,586 +1,387 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
-const API = "/api";
+const API = import.meta.env.VITE_API_BASE_URL || "/api";
 
-const TOURNAMENT_STATUS = {
-  OPEN: "Đang mở đăng ký",
-  UPCOMING: "Sắp diễn ra",
-  ONGOING: "Đang diễn ra",
-  COMPLETED: "Đã kết thúc",
-  CANCELLED: "Đã hủy",
+const money = (value) => `${Number(value || 0).toLocaleString("vi-VN")}đ`;
+
+const getToday = () => {
+  const date = new Date();
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+  return date.toISOString().slice(0, 10);
 };
 
-const PAYMENT_METHODS = {
-  CASH: "Thanh toán trực tiếp tại BTC",
-  BANK_TRANSFER: "Chuyển khoản ngân hàng",
-};
-
-function formatMoney(value) {
-  return Number(value || 0).toLocaleString("vi-VN") + "đ";
-}
-
-function getToken() {
-  return localStorage.getItem("token");
-}
-
-function getUser() {
-  try {
-    return JSON.parse(localStorage.getItem("user") || "null");
-  } catch {
-    return null;
-  }
-}
-
-async function apiRequest(url, options = {}) {
-  const token = getToken();
-
-  const response = await fetch(`${API}${url}`, {
-    ...options,
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  });
-
-  const contentType = response.headers.get("content-type") || "";
-  const data = contentType.includes("application/json")
-    ? await response.json()
-    : null;
-
-  if (!response.ok) {
-    throw new Error(
-      data?.message || data?.error || `Yêu cầu thất bại (${response.status})`
-    );
-  }
-
-  return data;
-}
-
-// Dữ liệu mẫu dự phòng chi tiết giải đấu
-const FALLBACK_TOURNAMENT_DETAIL = {
-  id: 1,
-  name: "Giải Bóng Đá Đồng Hương Nghệ An 2026",
-  sport: "Bóng đá",
-  location: "Sân Futsal Hoa Lư, Quận 1, TP.HCM",
-  startDate: "2026-05-15",
-  endDate: "2026-05-20",
-  fee: 1500000,
-  status: "OPEN",
-  maxTeams: 16,
-  currentTeams: 10,
-  categories: ["Futsal 5 người", "Sân 7 người"],
-  description: "Giải đấu giao lưu bóng đá phong trào quy tụ 16 đội bóng xuất sắc tranh tài mùa hè 2026.",
-  rules: "Áp dụng luật thi đấu Futsal hiện hành. Mỗi đội đăng ký tối đa 12 cầu thủ, trang phục đồng bộ.",
-  prizes: "Giải Nhất: 10.000.000đ + Cúp + Cờ; Giải Nhì: 5.000.000đ; Giải Ba: 2.000.000đ.",
-  image: "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=800&q=80",
-  registeredTeamsList: [
-    { id: 101, teamName: "FC Phố Núi", captain: "Nguyễn Văn A" },
-    { id: 102, teamName: "FC Sông Lam", captain: "Trần Văn B" },
-    { id: 103, teamName: "FC Thành Vinh", captain: "Lê Văn C" },
-  ]
-};
-
-export default function TournamentDetailPage() {
+export default function VenueDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
 
-  const [tournament, setTournament] = useState(null);
+  const [venue, setVenue] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Trạng thái modal/form đăng ký giải đấu ngay trong trang chi tiết
-  const [isRegistering, setIsRegistering] = useState(false);
-  const [regForm, setRegForm] = useState({
-    teamName: "",
-    captainName: "",
-    phone: "",
-    email: "",
-    category: "",
-    paymentMethod: "CASH",
-    note: "",
-  });
-  const [regLoading, setRegLoading] = useState(false);
-  const [regError, setRegError] = useState("");
-  const [successResult, setSuccessResult] = useState(null);
+  const [bookingDate, setBookingDate] = useState(getToday());
+  const [bookedSlots, setBookedSlots] = useState([]);
+  const [selectedSlot, setSelectedSlot] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("CASH");
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [bookingResult, setBookingResult] = useState(null);
+  const [bookingMenu, setBookingMenu] = useState([]);
+  const [shopQuantities, setShopQuantities] = useState({});
+  const [reviews, setReviews] = useState([]);
 
-  const user = getUser();
-  const isLoggedIn = Boolean(getToken() && user);
+  const token = localStorage.getItem("token");
+  const user = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("user") || "null");
+    } catch {
+      return null;
+    }
+  })();
+  const isLoggedIn = Boolean(token && user);
 
-  // 1. Lấy thông tin chi tiết giải đấu từ Backend theo ID
+  useEffect(() => {
+    if (user) {
+      setCustomerName((prev) => prev || user.fullName || user.name || "");
+      setCustomerPhone((prev) => prev || user.phone || "");
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
-
-    async function fetchTournamentDetail() {
+    async function loadVenue() {
       try {
         setLoading(true);
-        setError("");
-
-        // Gọi API: GET /api/tournaments/{id}
-        const data = await apiRequest(`/tournaments/${id}`);
-        if (active) {
-          setTournament(data || FALLBACK_TOURNAMENT_DETAIL);
-        }
+        const res = await fetch(`${API}/venues/${id}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.message || "Không tìm thấy sân thể thao.");
+        if (active) setVenue(data);
       } catch (err) {
-        console.warn("Không gọi được API chi tiết giải, dùng dữ liệu mẫu:", err.message);
-        if (active) {
-          // Fallback nếu gọi API lỗi hoặc chạy offline
-          setTournament({
-            ...FALLBACK_TOURNAMENT_DETAIL,
-            id: id,
-            name: `Giải đấu phong trào #${id}`
-          });
-        }
+        if (active) setError(err.message);
       } finally {
         if (active) setLoading(false);
       }
     }
-
-    fetchTournamentDetail();
-
-    return () => {
-      active = false;
-    };
+    loadVenue();
+    return () => { active = false; };
   }, [id]);
 
-  // 2. Xử lý mở form đăng ký
-  function handleOpenRegister() {
-    if (!isLoggedIn) {
-      alert("Vui lòng đăng nhập tài khoản để tham gia đăng ký giải đấu!");
-      navigate("/login", { state: { from: `/tournaments/${id}` } });
-      return;
+  useEffect(() => {
+    let active = true;
+    fetch(`${API}/reviews/venues/${id}`)
+      .then((response) => response.ok ? response.json() : [])
+      .then((items) => { if (active) setReviews(Array.isArray(items) ? items : []); })
+      .catch(() => { if (active) setReviews([]); });
+    return () => { active = false; };
+  }, [id]);
+
+  useEffect(() => {
+    if (!venue) return;
+    fetch(`${API}/shop/products`).then((res) => res.ok ? res.json() : []).then((items) => {
+      setBookingMenu((Array.isArray(items) ? items : []).filter((item) => item.fulfillmentType === "ON_SITE" && String(item.venueId) === String(venue.id)));
+    }).catch(() => setBookingMenu([]));
+  }, [venue]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadBookedSlots() {
+      if (!id || !bookingDate) return;
+      try {
+        const res = await fetch(`${API}/bookings/venue/${id}/booked-slots?date=${bookingDate}`);
+        if (res.ok) {
+          const slots = await res.json();
+          if (active && Array.isArray(slots)) setBookedSlots(slots);
+        }
+      } catch {
+        // ignore network hiccup
+      }
     }
+    loadBookedSlots();
+    return () => { active = false; };
+  }, [id, bookingDate]);
 
-    if (tournament?.status && tournament.status !== "OPEN") {
-      alert("Giải đấu hiện không mở đăng ký.");
-      return;
-    }
-
-    let cats = [];
-    if (Array.isArray(tournament?.categories)) {
-      cats = tournament.categories;
-    } else if (typeof tournament?.categories === "string") {
-      cats = tournament.categories.split(",").map(c => c.trim());
-    } else {
-      cats = ["Hạng mục chung"];
-    }
-
-    setRegForm({
-      teamName: "",
-      captainName: user?.fullName || user?.name || "",
-      phone: user?.phone || "",
-      email: user?.email || "",
-      category: cats[0] || "Hạng mục chung",
-      paymentMethod: "CASH",
-      note: "",
-    });
-    setRegError("");
-    setIsRegistering(true);
-  }
-
-  // 3. Gửi thông tin đăng ký lên Backend
-  async function handleSubmitRegistration(e) {
+  const handleBook = async (e) => {
     e.preventDefault();
-
-    if (!regForm.teamName.trim() || !regForm.captainName.trim() || !regForm.phone.trim()) {
-      setRegError("Vui lòng điền đầy đủ Tên đội, Trưởng đoàn và Số điện thoại.");
+    if (!isLoggedIn) {
+      navigate("/login", { state: { from: `/venues/${id}` } });
+      return;
+    }
+    if (!selectedSlot) {
+      setError("Vui lòng chọn khung giờ trống.");
       return;
     }
 
     try {
-      setRegLoading(true);
-      setRegError("");
+      setSubmitting(true);
+      setError("");
+      const res = await fetch(`${API}/bookings`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          venueId: Number(id),
+          bookingDate,
+          timeSlot: selectedSlot,
+          customerName: customerName.trim(),
+          customerPhone: customerPhone.trim(),
+          customerEmail: user?.email || "",
+          note: note.trim(),
+          paymentMethod,
+          shopItems: bookingMenu.filter((item) => Number(shopQuantities[item.id] || 0) > 0).map((item) => ({ productId: item.id, quantity: Number(shopQuantities[item.id]) })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || "Đặt sân thất bại.");
 
-      const payload = {
-        tournamentId: tournament.id || id,
-        teamName: regForm.teamName.trim(),
-        captainName: regForm.captainName.trim(),
-        phone: regForm.phone.trim(),
-        email: regForm.email.trim(),
-        category: regForm.category,
-        paymentMethod: regForm.paymentMethod,
-        note: regForm.note.trim(),
-        fee: tournament.fee || tournament.entryFee || 0,
-      };
-
-      let result;
-      try {
-        result = await apiRequest("/tournaments/register", {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-      } catch {
-        result = {
-          regCode: "TOUR-" + Math.floor(100000 + Math.random() * 900000),
-          ...payload,
-          tournamentName: tournament.name || tournament.title,
-        };
-      }
-
-      setSuccessResult(result);
-      setIsRegistering(false);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      setBookingResult(data);
+      setShopQuantities({});
+      setBookedSlots((prev) => [...prev, selectedSlot]);
+      setSelectedSlot("");
     } catch (err) {
-      setRegError(err.message || "Đăng ký thất bại. Vui lòng thử lại.");
+      setError(err.message);
     } finally {
-      setRegLoading(false);
+      setSubmitting(false);
     }
-  }
+  };
 
   if (loading) {
     return (
-      <div className="se-detail-page">
-        <div className="se-container"><p className="se-muted">Đang tải thông tin chi tiết giải đấu...</p></div>
+      <div className="min-h-screen bg-slate-50 p-8 flex justify-center items-center text-slate-600">
+        Đang tải thông tin sân thể thao...
       </div>
     );
   }
 
+  if (!venue) {
+    return (
+      <div className="min-h-screen bg-slate-50 p-8 max-w-3xl mx-auto">
+        <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center">
+          <h2 className="text-xl font-bold text-rose-600 mb-2">Không tìm thấy sân</h2>
+          <p className="text-slate-600 mb-4">{error}</p>
+          <Link to="/venues" className="inline-block px-5 py-2.5 bg-teal-600 text-white rounded-xl font-semibold">
+            Quay lại danh sách sân
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const mapsUrl =
+    venue.lat && venue.lng
+      ? `https://www.google.com/maps/search/?api=1&query=${venue.lat},${venue.lng}`
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.address)}`;
+  const shopTotal = bookingMenu.reduce((sum, item) => sum + Number(item.price || 0) * Number(shopQuantities[item.id] || 0), 0);
+  const courtTotal = (() => { const [from, to] = (selectedSlot || '').split('-').map((s) => s.trim()); if (!from || !to) return Number(venue.pricePerHour || venue.price || 0); const minute = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m; }; return Math.round(Math.max(1, (minute(to) - minute(from)) / 60) * Number(venue.pricePerHour || venue.price || 0)); })();
+
   return (
-    <div className="se-detail-page">
-      <style>{`
-        .se-detail-page {
-          --primary: #0d9488;
-          --primary-dark: #0f766e;
-          --bg: #f8fafc;
-          --text: #0f172a;
-          --muted: #64748b;
-          --border: #e2e8f0;
-          min-height: 100vh;
-          background: var(--bg);
-          color: var(--text);
-          font-family: 'Inter', system-ui, sans-serif;
-          padding: 40px 20px;
-        }
+    <div className="min-h-screen bg-slate-50 py-10 px-4">
+      <div className="max-w-5xl mx-auto space-y-6">
+        <div className="flex items-center justify-between">
+          <Link to="/venues" className="text-sm font-semibold text-teal-700 hover:underline">
+            ← Quay lại danh sách sân
+          </Link>
+          <Link to="/" className="text-sm font-semibold text-slate-600 hover:text-teal-700">
+            Trang chủ SportEvent
+          </Link>
+        </div>
 
-        .se-container {
-          max-width: 1000px;
-          margin: auto;
-        }
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+          <img
+            src={venue.imageUrl || "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=1000&q=80"}
+            alt={venue.name}
+            className="w-full h-72 object-cover"
+          />
 
-        .se-eyebrow {
-          color: var(--primary);
-          font-weight: 800;
-          font-size: 13px;
-          letter-spacing: 1px;
-          text-transform: uppercase;
-        }
-
-        .se-card-detail {
-          background: white;
-          border: 1px solid var(--border);
-          border-radius: 18px;
-          overflow: hidden;
-          box-shadow: 0 4px 20px rgba(15, 23, 42, .05);
-          margin-top: 16px;
-        }
-
-        .se-banner {
-          width: 100%;
-          height: 320px;
-          object-fit: cover;
-          background: #e2e8f0;
-        }
-
-        .se-content {
-          padding: 32px;
-        }
-
-        .se-status-badge {
-          display: inline-block;
-          font-size: 12px;
-          font-weight: 700;
-          padding: 4px 12px;
-          border-radius: 20px;
-          margin-bottom: 12px;
-          background: #dcfce7;
-          color: #166534;
-        }
-
-        .se-grid-info {
-          display: grid;
-          grid-template-columns: 2fr 1fr;
-          gap: 32px;
-          margin-top: 24px;
-        }
-
-        .se-box {
-          background: #f8fafc;
-          border: 1px solid var(--border);
-          border-radius: 12px;
-          padding: 20px;
-          margin-bottom: 20px;
-        }
-
-        .se-box h3 { margin-top: 0; font-size: 16px; color: var(--text); }
-
-        .se-btn {
-          border: none;
-          border-radius: 10px;
-          padding: 14px 24px;
-          font-weight: 700;
-          font-size: 15px;
-          cursor: pointer;
-          transition: .2s;
-        }
-
-        .se-btn-primary { background: var(--primary); color: white; width: 100%; }
-        .se-btn-primary:hover { background: var(--primary-dark); }
-        .se-btn-secondary { background: #e2e8f0; color: var(--text); }
-
-        .se-input, .se-select {
-          width: 100%;
-          box-sizing: border-box;
-          padding: 12px 16px;
-          border: 1px solid var(--border);
-          border-radius: 10px;
-          font-size: 14px;
-          background: white;
-          outline: none;
-          margin-top: 6px;
-        }
-
-        .se-ticket {
-          background: #f8fafc;
-          border: 1px dashed var(--border);
-          border-radius: 12px;
-          padding: 20px;
-          margin: 20px 0;
-          text-align: left;
-        }
-
-        .se-ticket-row {
-          display: flex;
-          justify-content: space-between;
-          margin-bottom: 10px;
-          font-size: 14px;
-        }
-
-        @media (max-width: 768px) {
-          .se-grid-info { grid-template-columns: 1fr; }
-          .se-banner { height: 200px; }
-          .se-content { padding: 20px; }
-        }
-      `}</style>
-
-      <div className="se-container">
-        <Link to="/tournaments" className="se-muted" style={{ textDecoration: "none", fontWeight: 600 }}>
-          ← Quay lại danh sách giải đấu
-        </Link>
-
-        {/* THÔNG BÁO ĐĂNG KÝ THÀNH CÔNG */}
-        {successResult ? (
-          <div className="se-card-detail" style={{ padding: 40, textAlign: "center" }}>
-            <div style={{ fontSize: 48, color: "var(--primary)" }}>✓</div>
-            <h2>Đăng ký giải đấu thành công!</h2>
-            <p className="se-muted">Đơn của bạn đã được chuyển đến Ban Tổ Chức.</p>
-
-            <div className="se-ticket">
-              <div className="se-ticket-row">
-                <strong>Mã đăng ký:</strong>
-                <span style={{ color: "var(--primary)", fontWeight: 700 }}>{successResult.regCode}</span>
+          <div className="p-6 md:p-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div className="lg:col-span-2 space-y-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3 py-1 bg-teal-50 text-teal-700 text-xs font-bold rounded-full">
+                  {venue.sportName || "Thể thao"}
+                </span>
+                {venue.provinceName && (
+                  <span className="px-3 py-1 bg-slate-100 text-slate-700 text-xs font-semibold rounded-full">
+                    {venue.provinceName}
+                  </span>
+                )}
+                <span className="px-3 py-1 bg-amber-50 text-amber-700 text-xs font-bold rounded-full">
+                  {Number(venue.reviews) > 0 ? `★ ${Number(venue.rating).toFixed(1)} (${venue.reviews} đánh giá)` : "Chưa có đánh giá"}
+                </span>
               </div>
-              <div className="se-ticket-row">
-                <strong>Giải đấu:</strong>
-                <span>{tournament?.name || tournament?.title}</span>
+
+              <h1 className="text-2xl md:text-3xl font-extrabold text-slate-900">{venue.name}</h1>
+              <p className="text-slate-600">📍 {venue.address}</p>
+
+              <div className="flex flex-wrap gap-3">
+                <a
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-sm font-semibold hover:bg-blue-100"
+                >
+                  🗺️ Mở chỉ đường Google Maps
+                </a>
+                {venue.ownerName && (
+                  <span className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl text-sm font-medium">
+                    👤 Chủ cơ sở: {venue.ownerName}
+                  </span>
+                )}
               </div>
-              <div className="se-ticket-row">
-                <strong>Đội / VĐV:</strong>
-                <span>{successResult.teamName}</span>
-              </div>
-              <div className="se-ticket-row">
-                <strong>Lệ phí:</strong>
-                <strong style={{ color: "var(--primary)" }}>{formatMoney(tournament?.fee || tournament?.entryFee)}</strong>
+
+              <div className="p-5 bg-slate-50 rounded-xl border border-slate-200">
+                <h2 className="text-base font-bold text-slate-800 mb-2">Mô tả & Tiện ích sân</h2>
+                <p className="text-slate-600 text-sm leading-relaxed">
+                  {venue.description || "Cơ sở thể thao tiêu chuẩn phục vụ đặt sân trực tuyến trên SportEvent."}
+                </p>
               </div>
             </div>
 
-            <button className="se-btn se-btn-primary" style={{ width: "auto" }} onClick={() => setSuccessResult(null)}>
-              Xem lại chi tiết giải
-            </button>
-          </div>
-        ) : isRegistering ? (
-          /* FORM ĐĂNG KÝ GIẢI ĐẤU */
-          <div className="se-card-detail se-content">
-            <span className="se-eyebrow">BIỂU MẪU ĐĂNG KÝ</span>
-            <h2>{tournament?.name || tournament?.title}</h2>
-            <p className="se-muted">Vui lòng điền thông tin chính xác để Ban Tổ Chức xếp lịch thi đấu.</p>
-
-            <form onSubmit={handleSubmitRegistration} style={{ marginTop: 20 }}>
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ fontWeight: 700, fontSize: 14 }}>Chọn nội dung / Hạng mục thi đấu</label>
-                <select
-                  className="se-select"
-                  value={regForm.category}
-                  onChange={(e) => setRegForm({ ...regForm, category: e.target.value })}
-                  required
-                >
-                  {(() => {
-                    let cats = [];
-                    if (Array.isArray(tournament?.categories)) cats = tournament.categories;
-                    else if (typeof tournament?.categories === "string") cats = tournament.categories.split(",").map(c => c.trim());
-                    else cats = ["Hạng mục chung"];
-                    return cats.map(c => <option key={c} value={c}>{c}</option>);
-                  })()}
-                </select>
+            <div className="bg-slate-50 p-6 rounded-2xl border border-slate-200 space-y-4 h-fit">
+              <div>
+                <p className="text-xs uppercase font-bold text-slate-400">Giá thuê tham khảo</p>
+                <p className="text-2xl font-extrabold text-teal-600">
+                  {money(venue.pricePerHour)}<span className="text-sm font-medium text-slate-500">/giờ</span>
+                </p>
               </div>
 
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ fontWeight: 700, fontSize: 14 }}>Tên Đội bóng / Vận động viên *</label>
-                <input
-                  className="se-input"
-                  placeholder="Ví dụ: FC Phố Núi"
-                  value={regForm.teamName}
-                  onChange={(e) => setRegForm({ ...regForm, teamName: e.target.value })}
-                  required
-                />
-              </div>
-
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ fontWeight: 700, fontSize: 14 }}>Họ tên Trưởng đoàn / Đại diện *</label>
-                <input
-                  className="se-input"
-                  placeholder="Họ tên người liên hệ"
-                  value={regForm.captainName}
-                  onChange={(e) => setRegForm({ ...regForm, captainName: e.target.value })}
-                  required
-                />
-              </div>
-
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ fontWeight: 700, fontSize: 14 }}>Số điện thoại liên hệ *</label>
-                <input
-                  className="se-input"
-                  type="tel"
-                  placeholder="0912345678"
-                  value={regForm.phone}
-                  onChange={(e) => setRegForm({ ...regForm, phone: e.target.value })}
-                  required
-                />
-              </div>
-
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ fontWeight: 700, fontSize: 14 }}>Hình thức đóng lệ phí ({formatMoney(tournament?.fee || tournament?.entryFee)})</label>
-                <select
-                  className="se-select"
-                  value={regForm.paymentMethod}
-                  onChange={(e) => setRegForm({ ...regForm, paymentMethod: e.target.value })}
-                >
-                  {Object.entries(PAYMENT_METHODS).map(([key, label]) => (
-                    <option key={key} value={key}>{label}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div style={{ marginBottom: 20 }}>
-                <label style={{ fontWeight: 700, fontSize: 14 }}>Ghi chú thêm</label>
-                <textarea
-                  className="se-input"
-                  style={{ minHeight: 85 }}
-                  placeholder="Màu áo, danh sách cầu thủ..."
-                  value={regForm.note}
-                  onChange={(e) => setRegForm({ ...regForm, note: e.target.value })}
-                />
-              </div>
-
-              {regError && <div style={{ color: "#b91c1c", background: "#fef2f2", padding: 12, borderRadius: 8, marginBottom: 16 }}>{regError}</div>}
-
-              <div style={{ display: "flex", gap: 12 }}>
-                <button type="button" className="se-btn se-btn-secondary" style={{ flex: 1 }} onClick={() => setIsRegistering(false)}>
-                  Hủy bỏ
-                </button>
-                <button type="submit" className="se-btn se-btn-primary" style={{ flex: 2 }} disabled={regLoading}>
-                  {regLoading ? "Đang gửi..." : "Gửi đơn đăng ký"}
-                </button>
-              </div>
-            </form>
-          </div>
-        ) : (
-          /* CHI TIẾT GIẢI ĐẤU */
-          <div className="se-card-detail">
-            <img
-              src={tournament?.image || tournament?.imageUrl || "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=800&q=80"}
-              alt={tournament?.name || tournament?.title}
-              className="se-banner"
-            />
-
-            <div className="se-content">
-              <span className="se-status-badge">
-                {TOURNAMENT_STATUS[tournament?.status] || tournament?.status || "Đang mở đăng ký"}
-              </span>
-              <span className="se-eyebrow" style={{ display: "block", marginTop: 4 }}>Mã giải: {id}</span>
-              <h1 style={{ margin: "6px 0 10px 0", fontSize: 28 }}>{tournament?.name || tournament?.title}</h1>
-              <p className="se-muted" style={{ fontSize: 15 }}>📍 {tournament?.location || tournament?.address}</p>
-
-              <div className="se-grid-info">
-                <div>
-                  <div className="se-box">
-                    <h3>Giới thiệu giải đấu</h3>
-                    <p className="se-muted" style={{ lineHeight: 1.6, margin: 0 }}>
-                      {tournament?.description || "Chưa có thông tin mô tả chi tiết từ Ban Tổ Chức."}
-                    </p>
-                  </div>
-
-                  <div className="se-box">
-                    <h3>Điều lệ & Thể thức thi đấu</h3>
-                    <p className="se-muted" style={{ lineHeight: 1.6, margin: 0 }}>
-                      {tournament?.rules || "Ban hành theo điều lệ tiêu chuẩn bộ môn thể thao phong trào."}
-                    </p>
-                  </div>
-
-                  <div className="se-box">
-                    <h3>Cơ cấu giải thưởng</h3>
-                    <p className="se-muted" style={{ lineHeight: 1.6, margin: 0 }}>
-                      {tournament?.prizes || "Huy chương, cúp lưu niệm và tiền thưởng tiền mặt."}
-                    </p>
-                  </div>
-
-                  <div className="se-box">
-                    <h3>Danh sách đội đã đăng ký</h3>
-                    {tournament?.registeredTeamsList && tournament.registeredTeamsList.length > 0 ? (
-                      <ul style={{ paddingLeft: 20, margin: 0, color: "var(--muted)" }}>
-                        {tournament.registeredTeamsList.map((team, idx) => (
-                          <li key={idx} style={{ marginBottom: 6 }}>
-                            <strong>{team.teamName}</strong> (Trưởng đoàn: {team.captain})
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="se-muted" style={{ margin: 0 }}>Chưa có đội nào đăng ký hoặc danh sách đang cập nhật.</p>
-                    )}
-                  </div>
+              {bookingResult ? (
+                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2 text-sm">
+                  <p className="font-bold text-emerald-800">✓ Đặt sân thành công!</p>
+                  <p>Mã đơn: <strong>{bookingResult.bookingCode}</strong></p>
+                  <p>Khung giờ: <strong>{bookingResult.timeSlot}</strong></p>
+                  <p>Tổng tiền sân và món: <strong>{money(bookingResult.totalPrice)}</strong></p>
+                  {bookingResult.shopOrders?.length > 0 && <p className="text-xs text-teal-700">Đã gửi quầy: {bookingResult.shopOrders.map((item) => `${item.productName} × ${item.quantity}`).join(', ')}</p>}
+                  <p>Thanh toán: <strong>{bookingResult.paymentMethod === "CASH" ? "Tiền mặt tại sân" : "Chuyển khoản, chờ quầy xác nhận"}</strong></p>
+                  <p>Trạng thái: <strong>{bookingResult.status}</strong></p>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/profile")}
+                    className="w-full mt-2 py-2.5 bg-teal-600 text-white rounded-xl font-bold"
+                  >
+                    Xem đơn đặt sân của tôi
+                  </button>
                 </div>
+              ) : (
+                <form onSubmit={handleBook} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Ngày đặt sân</label>
+                    <input
+                      type="date"
+                      min={getToday()}
+                      value={bookingDate}
+                      onChange={(e) => { setBookingDate(e.target.value); setSelectedSlot(""); }}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+                      required
+                    />
+                  </div>
 
-                <div>
-                  <div className="se-box" style={{ background: "#ffffff", border: "2px solid var(--primary)" }}>
-                    <h3 style={{ color: "var(--primary)" }}>Thông tin chung</h3>
-                    <div className="se-ticket-row">
-                      <span className="se-muted">Thời gian:</span>
-                      <strong>{tournament?.startDate}</strong>
-                    </div>
-                    <div className="se-ticket-row">
-                      <span className="se-muted">Lệ phí:</span>
-                      <strong style={{ color: "var(--primary)" }}>{formatMoney(tournament?.fee || tournament?.entryFee)}</strong>
-                    </div>
-                    <div className="se-ticket-row">
-                      <span className="se-muted">Số đội tham gia:</span>
-                      <strong>{tournament?.currentTeams || 0} / {tournament?.maxTeams || "Không giới hạn"}</strong>
-                    </div>
-
-                    <div style={{ marginTop: 20 }}>
-                      <button
-                        className="se-btn se-btn-primary"
-                        onClick={handleOpenRegister}
-                        disabled={tournament?.status && tournament.status !== "OPEN"}
-                      >
-                        {tournament?.status === "OPEN" || !tournament?.status ? "Đăng ký tham gia ngay" : "Đã đóng đăng ký"}
-                      </button>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">Chọn khung giờ</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(venue.slots || []).map((slot) => {
+                        const occupied = bookedSlots.includes(slot);
+                        const selected = selectedSlot === slot;
+                        return (
+                          <button
+                            key={slot}
+                            type="button"
+                            disabled={occupied}
+                            onClick={() => setSelectedSlot(slot)}
+                            className={`py-2 px-2 rounded-lg text-xs font-bold border transition ${
+                              occupied
+                                ? "bg-slate-200 text-slate-400 border-slate-200 line-through cursor-not-allowed"
+                                : selected
+                                ? "bg-teal-600 text-white border-teal-600"
+                                : "bg-white text-slate-700 border-slate-300 hover:border-teal-500"
+                            }`}
+                          >
+                            {occupied ? "Đã đặt" : slot}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
-                </div>
-              </div>
+
+                  {bookingMenu.length > 0 && <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Đặt thêm nước uống, đồ ăn tại sân</label>
+                    <p className="mb-2 text-xs text-slate-500">Món được cộng vào hóa đơn sân và gửi đến quầy.</p>
+                    <div className="space-y-2">{bookingMenu.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 text-sm"><span>{item.name} · {money(item.price)} <small className="text-slate-400">(còn {item.stockQuantity})</small></span><input aria-label={`Số lượng ${item.name}`} type="number" min="0" max={item.stockQuantity} value={shopQuantities[item.id] || 0} onChange={(e) => setShopQuantities({ ...shopQuantities, [item.id]: Math.min(Number(item.stockQuantity), Math.max(0, Number(e.target.value))) })} className="w-20 rounded-lg border border-slate-300 px-2 py-1.5" /></div>)}</div>
+                    {selectedSlot && <p className="mt-2 text-right text-sm font-bold text-teal-700">Tạm tính sân và món: {money(courtTotal + shopTotal)}</p>}
+                  </div>}
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Họ tên liên hệ</label>
+                    <input
+                      type="text"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+                      placeholder="Nhập họ tên"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Số điện thoại</label>
+                    <input
+                      type="tel"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+                      placeholder="090xxxxxxx"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Phương thức thanh toán</label>
+                    <select
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+                    >
+                      <option value="CASH">Tiền mặt tại sân</option>
+                      <option value="BANK_TRANSFER">Chuyển khoản ngân hàng</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Ghi chú</label>
+                    <input
+                      type="text"
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder="Thuê thêm bóng/vợt..."
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+                    />
+                  </div>
+
+                  {error && (
+                    <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl">
+                      {error}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full py-3 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold text-sm transition"
+                  >
+                    {isLoggedIn ? (submitting ? "Đang xử lý..." : "Xác nhận đặt sân") : "Đăng nhập để đặt sân"}
+                  </button>
+                </form>
+              )}
             </div>
           </div>
-        )}
+        </div>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-amber-700">Đánh giá từ khách đã đặt sân</p><h2 className="mt-1 text-xl font-black text-slate-900">Trải nghiệm thực tế</h2></div><p className="text-sm font-bold text-amber-700">{reviews.length ? `★ ${Number(venue.rating || 0).toFixed(1)} · ${reviews.length} đánh giá` : "Chưa có đánh giá đã xác thực"}</p></div>
+          {reviews.length === 0 ? <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Sau khi hoàn tất lịch và thanh toán, khách có thể để lại đánh giá tại trang tài khoản.</p> : <div className="mt-4 grid gap-3 md:grid-cols-2">{reviews.map((review) => <article key={review.id} className="rounded-xl border border-slate-100 bg-slate-50 p-4"><div className="flex items-center justify-between gap-3"><p className="font-bold text-slate-800">{review.reviewerName}</p><p className="text-amber-600" aria-label={`${review.rating} trên 5 sao`}>{"★".repeat(review.rating)}<span className="text-slate-300">{"★".repeat(5 - review.rating)}</span></p></div><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-600">{review.comment || "Khách đã đánh giá trải nghiệm sân."}</p><p className="mt-2 text-xs text-slate-400">{review.createdAt ? new Date(review.createdAt).toLocaleDateString("vi-VN") : ""}</p></article>)}</div>}
+        </section>
       </div>
     </div>
   );

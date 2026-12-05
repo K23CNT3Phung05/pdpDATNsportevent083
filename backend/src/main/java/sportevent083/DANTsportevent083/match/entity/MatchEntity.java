@@ -17,11 +17,29 @@ public class MatchEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "team1_id", nullable = false)
+    @Column(name = "tournament_id")
+    private Long tournamentId;
+
+    @Column(name = "round_name", length = 100)
+    private String roundName = "Vòng bảng";
+
+    @Column(name = "team1_id")
     private Long team1Id;
 
-    @Column(name = "team2_id", nullable = false)
+    @Column(name = "team2_id")
     private Long team2Id;
+
+    @Column(name = "team1_name", length = 150)
+    private String team1Name;
+
+    @Column(name = "team2_name", length = 150)
+    private String team2Name;
+
+    @Column(name = "team1_score")
+    private Integer team1Score;
+
+    @Column(name = "team2_score")
+    private Integer team2Score;
 
     @Column(name = "match_time", nullable = false)
     private LocalDateTime matchTime;
@@ -30,5 +48,5 @@ public class MatchEntity {
     private String location;
 
     @Column(nullable = false, length = 50)
-    private String status = "SCHEDULED";
+    private String status = "SCHEDULED"; // SCHEDULED, ONGOING, COMPLETED, CANCELLED
 }

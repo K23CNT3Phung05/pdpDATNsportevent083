@@ -5,10 +5,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
-
+import sportevent083.DANTsportevent083.user.dto.PasswordChangeRequest;
 import sportevent083.DANTsportevent083.user.dto.UserResponse;
 import sportevent083.DANTsportevent083.user.dto.UserUpdateRequest;
 import sportevent083.DANTsportevent083.user.service.UserService;
+
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/user")
@@ -20,52 +22,37 @@ public class UserController {
         this.userService = userService;
     }
 
-    /**
-     * Lấy thông tin tài khoản đang đăng nhập.
-     */
     @GetMapping("/me")
-    public ResponseEntity<UserResponse> getMyProfile(
-            Authentication authentication) {
-
+    public ResponseEntity<UserResponse> getMyProfile(Authentication authentication) {
         String email = requireAuthenticatedUser(authentication);
-
-        return ResponseEntity.ok(
-                userService.getMyProfile(email)
-        );
+        return ResponseEntity.ok(userService.getMyProfile(email));
     }
 
-    /**
-     * Cập nhật thông tin cá nhân.
-     */
     @PutMapping("/me")
     public ResponseEntity<UserResponse> updateMyProfile(
             Authentication authentication,
             @Valid @RequestBody UserUpdateRequest request) {
-
         String email = requireAuthenticatedUser(authentication);
-
-        return ResponseEntity.ok(
-                userService.updateMyProfile(email, request)
-        );
+        return ResponseEntity.ok(userService.updateMyProfile(email, request));
     }
 
-    /**
-     * Kiểm tra người dùng đã đăng nhập.
-     */
-    private String requireAuthenticatedUser(
-            Authentication authentication) {
+    @PutMapping("/change-password")
+    public ResponseEntity<Map<String, String>> changePassword(
+            Authentication authentication,
+            @Valid @RequestBody PasswordChangeRequest request) {
+        String email = requireAuthenticatedUser(authentication);
+        userService.changePassword(email, request);
+        return ResponseEntity.ok(Map.of("message", "Đổi mật khẩu thành công!"));
+    }
 
+    private String requireAuthenticatedUser(Authentication authentication) {
         if (authentication == null
                 || !authentication.isAuthenticated()
                 || authentication.getName() == null
                 || authentication.getName().isBlank()
                 || "anonymousUser".equals(authentication.getName())) {
-
-            throw new AuthenticationCredentialsNotFoundException(
-                    "Bạn cần đăng nhập để thực hiện chức năng này."
-            );
+            throw new AuthenticationCredentialsNotFoundException("Bạn cần đăng nhập để thực hiện chức năng này.");
         }
-
         return authentication.getName().trim();
     }
 }

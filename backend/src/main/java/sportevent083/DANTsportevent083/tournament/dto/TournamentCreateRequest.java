@@ -1,6 +1,7 @@
 package sportevent083.DANTsportevent083.tournament.dto;
 
 import jakarta.validation.constraints.*;
+import sportevent083.DANTsportevent083.tournament.entity.TournamentStatus;
 
 import java.time.LocalDate;
 
@@ -22,6 +23,32 @@ public record TournamentCreateRequest(
 
         @NotNull(message = "Số lượng đội tối đa không được để trống")
         @Min(value = 2, message = "Giải đấu phải có tối thiểu 2 đội tham gia")
-        Integer maxTeams
+        Integer maxTeams,
+
+        @Size(max = 100)
+        String sport,
+
+        @Size(max = 255)
+        String location,
+
+        @Min(value = 0, message = "Lệ phí phải lớn hơn hoặc bằng 0")
+        Double fee,
+
+        @Size(max = 500)
+        String categories,
+
+        @Size(max = 2000)
+        String rules,
+
+        @Size(max = 2000)
+        String prizes,
+
+        @Size(max = 500)
+        String imageUrl,
+
+        TournamentStatus status
 ) {
+    public TournamentCreateRequest(String name, String description, LocalDate startDate, LocalDate endDate, Integer maxTeams) {
+        this(name, description, startDate, endDate, maxTeams, null, null, null, null, null, null, null, null);
+    }
 }

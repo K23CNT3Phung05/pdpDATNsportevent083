@@ -1,116 +1,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
-
-const API_URL = "/api";
-const DEMO_MODE = false;
-
-// Dữ liệu mẫu: chỉ sử dụng khi Backend không kết nối được.
-const FALLBACK_VENUES = [
-  {
-    id: 1,
-    name: "Sân Futsal Hoa Lư",
-    sport: "Bóng đá",
-    location: "Quận 1, TP.HCM",
-    description:
-      "Sân trong nhà, mặt cỏ nhân tạo chất lượng cao, hệ thống đèn LED, phòng thay đồ và bãi gửi xe.",
-    price: 250000,
-    rating: 4.8,
-    image:
-      "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=900&q=85",
-    slots: [
-      "07:30 - 09:00",
-      "09:00 - 10:30",
-      "15:00 - 16:30",
-      "17:00 - 18:30",
-      "19:00 - 20:30",
-      "20:30 - 22:00",
-    ],
-  },
-  {
-    id: 2,
-    name: "CLB Cầu lông Rạch Miễu",
-    sport: "Cầu lông",
-    location: "Phú Nhuận, TP.HCM",
-    description:
-      "12 sân thảm chuyên dụng, trần cao thoáng mát, ánh sáng tốt, phòng thay đồ và bãi giữ xe.",
-    price: 150000,
-    rating: 4.9,
-    image:
-      "https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?auto=format&fit=crop&w=900&q=85",
-    slots: [
-      "06:00 - 07:30",
-      "08:00 - 09:30",
-      "14:00 - 15:30",
-      "17:30 - 19:00",
-      "19:00 - 20:30",
-    ],
-  },
-  {
-    id: 3,
-    name: "Sân Pickleball Hồ Xuân Hương",
-    sport: "Pickleball",
-    location: "Quận 3, TP.HCM",
-    description:
-      "Cụm sân ngoài trời có mái che, mặt sân chống trượt, không gian rộng rãi, có dịch vụ cho thuê vợt.",
-    price: 180000,
-    rating: 4.7,
-    image:
-      "https://images.unsplash.com/photo-1554068865-24cecd4e34b8?auto=format&fit=crop&w=900&q=85",
-    slots: [
-      "07:00 - 08:00",
-      "08:00 - 09:00",
-      "10:00 - 11:00",
-      "16:00 - 17:00",
-      "17:30 - 18:30",
-      "18:30 - 19:30",
-    ],
-  },
-  {
-    id: 4,
-    name: "Sân Bóng Đá Kỳ Hòa",
-    sport: "Bóng đá",
-    location: "Quận 10, TP.HCM",
-    description:
-      "Sân bóng 7 người, mặt sân chất lượng, hệ thống chiếu sáng hiện đại và dịch vụ giải khát.",
-    price: 350000,
-    rating: 4.6,
-    image:
-      "https://images.unsplash.com/photo-1529900748604-07564a03e7a6?auto=format&fit=crop&w=900&q=85",
-    slots: [
-      "16:00 - 17:30",
-      "17:30 - 19:00",
-      "19:00 - 20:30",
-      "20:30 - 22:00",
-    ],
-  },
-  {
-    id: 5,
-    name: "Sport Center Badminton",
-    sport: "Cầu lông",
-    location: "Bình Thạnh, TP.HCM",
-    description:
-      "Không gian tập luyện hiện đại, nhiều sân thi đấu, phù hợp tập luyện cá nhân và nhóm.",
-    price: 120000,
-    rating: 4.8,
-    image:
-      "https://images.unsplash.com/photo-1519861531473-9200262188bf?auto=format&fit=crop&w=900&q=85",
-    slots: ["06:00 - 07:30", "08:00 - 09:30", "15:00 - 16:30", "19:00 - 20:30"],
-  },
-  {
-    id: 6,
-    name: "Green Park Pickleball",
-    sport: "Pickleball",
-    location: "Thủ Đức, TP.HCM",
-    description:
-      "Cụm sân rộng, khu vực nghỉ ngơi, không gian thoáng và tiện nghi cho người chơi.",
-    price: 160000,
-    rating: 4.9,
-    image:
-      "https://images.unsplash.com/photo-1622279457486-62dcc4a431d6?auto=format&fit=crop&w=900&q=85",
-    slots: ["07:00 - 08:00", "09:00 - 10:00", "16:00 - 17:00", "18:00 - 19:00"],
-  },
-];
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { API_BASE_URL as API_URL } from "../../services/api";
 
 const money = (value) =>
   Number(value || 0).toLocaleString("vi-VN") + "đ";
@@ -161,6 +52,8 @@ const getStatusLabel = (status) => {
 
 export default function VenuesPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialVenueId = searchParams.get("venueId");
 
   // =========================
   // 1. TÀI KHOẢN ĐĂNG NHẬP
@@ -187,6 +80,7 @@ export default function VenuesPage() {
   // =========================
 
   const [venues, setVenues] = useState([]);
+  const [sports, setSports] = useState([{ id: "football", name: "Bóng đá" }, { id: "badminton", name: "Cầu lông" }, { id: "pickleball", name: "Pickleball" }, { id: "basketball", name: "Bóng rổ" }]);
   const [loading, setLoading] = useState(true);
   const [backendStatus, setBackendStatus] = useState("checking");
   const [error, setError] = useState("");
@@ -222,6 +116,9 @@ export default function VenuesPage() {
 
   const [bookings, setBookings] = useState([]);
   const [bookingLoading, setBookingLoading] = useState(false);
+  const [venueBookedSlots, setVenueBookedSlots] = useState([]);
+  const [bookingMenu, setBookingMenu] = useState([]);
+  const [shopQuantities, setShopQuantities] = useState({});
 
   // =========================
   // 5. API HELPER
@@ -271,14 +168,6 @@ export default function VenuesPage() {
         setLoading(true);
         setError("");
 
-        if (DEMO_MODE) {
-          if (mounted) {
-            setVenues(FALLBACK_VENUES);
-            setBackendStatus("demo");
-          }
-          return;
-        }
-
         const data = await apiRequest("/venues");
 
         const list = Array.isArray(data)
@@ -287,16 +176,24 @@ export default function VenuesPage() {
 
         if (!mounted) return;
 
-        setVenues(list.length > 0 ? list : FALLBACK_VENUES);
-        setBackendStatus(list.length > 0 ? "connected" : "offline");
+        const finalVenues = list;
+        setVenues(finalVenues);
+        setBackendStatus("connected");
+        setError(list.length === 0 ? "Chưa có sân đã xác nhận giá, khung giờ và tọa độ để mở đặt trên SportEvent." : "");
+
+        if (initialVenueId) {
+          const matched = finalVenues.find((v) => String(v.id ?? v._id) === String(initialVenueId));
+          if (matched) {
+            setActiveVenue(matched);
+            setStep("detail");
+          }
+        }
       } catch (err) {
         if (!mounted) return;
 
-        setVenues(FALLBACK_VENUES);
+        setVenues([]);
         setBackendStatus("offline");
-        setError(
-          "Không thể kết nối Backend. Hệ thống đang hiển thị dữ liệu mẫu."
-        );
+        setError("Chưa kết nối được máy chủ. Danh sách sân thật sẽ xuất hiện sau khi kết nối lại.");
       } finally {
         if (mounted) setLoading(false);
       }
@@ -309,20 +206,23 @@ export default function VenuesPage() {
     };
   }, []);
 
+  useEffect(() => {
+    let mounted = true;
+    fetch(`${API_URL}/sports`).then((response) => response.ok ? response.json() : [])
+      .then((items) => { if (mounted && Array.isArray(items) && items.length) setSports(items); })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
   // =========================
   // 7. TẢI ĐƠN ĐẶT SÂN
   // =========================
 
   const fetchMyBookings = async () => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || backendStatus !== "connected") return;
 
     try {
       setBookingLoading(true);
-
-      if (DEMO_MODE || backendStatus === "offline") {
-        setBookings(readStorage("sportEventDemoBookings", []));
-        return;
-      }
 
       // Backend cần cung cấp API lấy đơn của tài khoản đang đăng nhập.
       const data = await apiRequest("/bookings/my-bookings");
@@ -350,9 +250,7 @@ export default function VenuesPage() {
   const handleTagClick = (tag) => {
     setActiveTag(tag);
 
-    if (
-      ["Bóng đá", "Cầu lông", "Pickleball", "Bóng rổ"].includes(tag)
-    ) {
+    if (sports.some((sport) => sport.name === tag)) {
       setSelectedSport(tag);
     } else if (tag === "Tất cả") {
       setSelectedSport("");
@@ -368,8 +266,9 @@ export default function VenuesPage() {
         venue.name?.toLowerCase().includes(keyword) ||
         venue.location?.toLowerCase().includes(keyword);
 
-      const matchesSport =
-        !selectedSport || venue.sport === selectedSport;
+      const sportFragments = selectedSport ? selectedSport.split(/\s*(?:&|\/|,|\s-\s|\(|\))\s*/).filter((part) => part.length > 1) : [];
+      const normalizedVenueSport = String(venue.sport || venue.sportName || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const matchesSport = !selectedSport || normalizedVenueSport === selectedSport.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() || sportFragments.some((part) => normalizedVenueSport.includes(part.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()));
 
       const matchesTag =
         activeTag === "Tất cả" ||
@@ -406,7 +305,7 @@ export default function VenuesPage() {
   // 10. BẮT BUỘC ĐĂNG NHẬP
   // =========================
 
-  const handleStartBooking = () => {
+  const handleStartBooking = async () => {
     if (!isLoggedIn) {
       navigate("/login", {
         state: { from: "/venues" },
@@ -422,6 +321,11 @@ export default function VenuesPage() {
       customerPhone: user?.phone || prev.customerPhone,
       customerEmail: user?.email || prev.customerEmail,
     }));
+    setShopQuantities({});
+    try {
+      const menu = await apiRequest("/shop/products");
+      setBookingMenu((Array.isArray(menu) ? menu : []).filter((product) => product.fulfillmentType === "ON_SITE" && String(product.venueId) === getVenueId(activeVenue)));
+    } catch { setBookingMenu([]); }
 
     setStep("booking");
   };
@@ -430,10 +334,22 @@ export default function VenuesPage() {
   // 11. KIỂM TRA LỊCH ĐÃ ĐẶT
   // =========================
 
+  useEffect(() => {
+    if (!activeVenue || !bookingForm.date || backendStatus !== "connected") {
+      setVenueBookedSlots([]);
+      return;
+    }
+    const vid = getVenueId(activeVenue);
+    fetch(`${API_URL}/bookings/venue/${vid}/booked-slots?date=${bookingForm.date}`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((list) => setVenueBookedSlots(Array.isArray(list) ? list : []))
+      .catch(() => setVenueBookedSlots([]));
+  }, [activeVenue, bookingForm.date, backendStatus]);
+
   const bookedSlots = useMemo(() => {
     if (!activeVenue) return [];
 
-    return bookings
+    const myOccupied = bookings
       .filter((booking) => {
         const status = getBookingStatus(booking);
 
@@ -444,7 +360,9 @@ export default function VenuesPage() {
         );
       })
       .map(getBookingSlot);
-  }, [bookings, activeVenue, bookingForm.date]);
+
+    return Array.from(new Set([...myOccupied, ...venueBookedSlots]));
+  }, [bookings, activeVenue, bookingForm.date, venueBookedSlots]);
 
   // =========================
   // 12. XÁC NHẬN ĐẶT SÂN
@@ -507,53 +425,21 @@ export default function VenuesPage() {
       customerEmail: bookingForm.customerEmail.trim(),
       note: bookingForm.note.trim(),
       paymentMethod: bookingForm.paymentMethod,
+      shopItems: bookingMenu.filter((p) => Number(shopQuantities[p.id] || 0) > 0).map((p) => ({ productId: p.id, quantity: Number(shopQuantities[p.id]) })),
     };
 
     try {
-      let result;
+      // Backend tự xác định khách, giá và trạng thái từ phiên đăng nhập và dữ liệu sân.
+      const result = await apiRequest("/bookings", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
 
-      // DEMO: chỉ lưu trên trình duyệt, không ghi Database.
-      if (DEMO_MODE || backendStatus === "offline") {
-        const demoBooking = {
-          id: `DEMO-${Date.now()}`,
-          bookingCode: `SE-${Date.now().toString().slice(-8)}`,
-          ...payload,
-          venueName: activeVenue.name,
-          sport: activeVenue.sport,
-          location: activeVenue.location,
-          price: Number(activeVenue.price || 0),
-          totalAmount: Number(activeVenue.price || 0),
-          status: "PENDING",
-          paymentStatus: "UNPAID",
-          createdAt: new Date().toISOString(),
-          demo: true,
-        };
-
-        const oldBookings = readStorage("sportEventDemoBookings", []);
-        const nextBookings = [demoBooking, ...oldBookings];
-
-        localStorage.setItem(
-          "sportEventDemoBookings",
-          JSON.stringify(nextBookings)
-        );
-
-        setBookings(nextBookings);
-        result = demoBooking;
-      } else {
-        // REAL: Backend phải tự xác định customer từ JWT.
-        // Không tin customerId, price hoặc status gửi từ Frontend.
-        result = await apiRequest("/bookings", {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-
-        if (!result) {
-          throw new Error("Backend không trả về thông tin đơn đặt sân.");
-        }
-
-        // Chỉ xác nhận thành công khi Backend thực sự tạo đơn.
-        await fetchMyBookings();
+      if (!result) {
+        throw new Error("Backend không trả về thông tin đơn đặt sân.");
       }
+
+      await fetchMyBookings();
 
       setBookingResult(result);
       setStep("success");
@@ -564,6 +450,15 @@ export default function VenuesPage() {
       setIsSubmitting(false);
     }
   };
+
+  const selectedShopTotal = bookingMenu.reduce((sum, p) => sum + Number(p.price || 0) * Number(shopQuantities[p.id] || 0), 0);
+  const selectedCourtTotal = (() => {
+    const parts = (bookingForm.slot || "").split("-").map((part) => part.trim());
+    if (parts.length !== 2) return Number(activeVenue?.price || 0);
+    const toMinutes = (time) => { const [h, m] = time.split(":").map(Number); return h * 60 + m; };
+    const minutes = toMinutes(parts[1]) - toMinutes(parts[0]);
+    return Math.round(Math.max(1, minutes / 60) * Number(activeVenue?.price || 0));
+  })();
 
   // =========================
   // 13. HỦY ĐƠN
@@ -582,26 +477,11 @@ export default function VenuesPage() {
     }
 
     try {
-      if (booking.demo || DEMO_MODE || backendStatus === "offline") {
-        const next = bookings.map((item) =>
-          item.id === booking.id
-            ? { ...item, status: "CANCELLED" }
-            : item
-        );
+      await apiRequest(`/bookings/${booking.id}/cancel`, {
+        method: "PATCH",
+      });
 
-        setBookings(next);
-
-        localStorage.setItem(
-          "sportEventDemoBookings",
-          JSON.stringify(next)
-        );
-      } else {
-        await apiRequest(`/bookings/${booking.id}/cancel`, {
-          method: "PATCH",
-        });
-
-        await fetchMyBookings();
-      }
+      await fetchMyBookings();
 
       setError("");
     } catch (err) {
@@ -632,7 +512,7 @@ export default function VenuesPage() {
           min-height: 100vh;
           background: var(--bg-page);
           color: var(--text-main);
-          font-family: Inter, system-ui, -apple-system, sans-serif;
+          font-family: var(--se-font);
         }
 
         .se-container {
@@ -1076,10 +956,7 @@ export default function VenuesPage() {
                   }}
                 >
                   <option value="">Tất cả môn thể thao</option>
-                  <option value="Bóng đá">Bóng đá</option>
-                  <option value="Cầu lông">Cầu lông</option>
-                  <option value="Pickleball">Pickleball</option>
-                  <option value="Bóng rổ">Bóng rổ</option>
+                  {sports.map((sport) => <option key={sport.id} value={sport.name}>{sport.name}</option>)}
                 </select>
 
                 <button
@@ -1091,14 +968,7 @@ export default function VenuesPage() {
               </div>
 
               <div className="se-tags">
-                {[
-                  "Tất cả",
-                  "Quận 1",
-                  "Bóng đá",
-                  "Cầu lông",
-                  "Pickleball",
-                  "Bóng rổ",
-                ].map((tag) => (
+                {["Tất cả", "Quận 1", ...sports.slice(0, 8).map((sport) => sport.name)].map((tag) => (
                   <button
                     key={tag}
                     className={`se-chip ${
@@ -1147,7 +1017,9 @@ export default function VenuesPage() {
                         </div>
 
                         <div className="se-rating">
-                          ★ {venue.rating || "Chưa có đánh giá"}/5
+                          {Number(venue.reviews) > 0
+                            ? `★ ${Number(venue.rating).toFixed(1)} · ${Number(venue.reviews)} đánh giá`
+                            : "Chưa có đánh giá"}
                         </div>
 
                         <p className="se-description">
@@ -1255,7 +1127,9 @@ export default function VenuesPage() {
 
                 <div className="se-row">
                   <span>Đánh giá</span>
-                  <strong>★ {activeVenue.rating || "Chưa có"}</strong>
+                  <strong>{Number(activeVenue.reviews) > 0
+                    ? `★ ${Number(activeVenue.rating).toFixed(1)} · ${Number(activeVenue.reviews)} đánh giá`
+                    : "Chưa có đánh giá"}</strong>
                 </div>
 
                 <div className="se-row">
@@ -1368,6 +1242,17 @@ export default function VenuesPage() {
                   </p>
                 </div>
 
+                {bookingMenu.length > 0 && <div className="se-form-group">
+                  <label>Thêm nước uống, đồ ăn tại sân</label>
+                  <p className="se-muted" style={{ fontSize: 12 }}>Món sẽ được tính chung vào hóa đơn đặt sân và gửi đến quầy của {activeVenue.name}.</p>
+                  <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+                    {bookingMenu.map((product) => <div key={product.id} className="se-row" style={{ gap: 12 }}>
+                      <span>{product.name} · {money(product.price)} <small>(còn {product.stockQuantity})</small></span>
+                      <input className="se-input" aria-label={`Số lượng ${product.name}`} type="number" min="0" max={product.stockQuantity} value={shopQuantities[product.id] || 0} onChange={(e) => setShopQuantities({ ...shopQuantities, [product.id]: Math.min(Number(product.stockQuantity), Math.max(0, Number(e.target.value))) })} style={{ width: 90 }} />
+                    </div>)}
+                  </div>
+                </div>}
+
                 <div className="se-form-row">
                   <div className="se-form-group">
                     <label>3. Họ tên người đặt</label>
@@ -1459,9 +1344,10 @@ export default function VenuesPage() {
                     >
                       🏦 Chuyển khoản ngân hàng
                       <p className="se-muted" style={{ fontSize: 12 }}>
-                        Thanh toán theo thông tin chuyển khoản của hệ thống.
+                        Đơn chờ chủ sân đối soát và xác nhận khoản chuyển.
                       </p>
                     </button>
+
                   </div>
                 </div>
 
@@ -1499,6 +1385,11 @@ export default function VenuesPage() {
                     <strong>{bookingForm.slot || "Chưa chọn"}</strong>
                   </div>
 
+                  {selectedShopTotal > 0 && <>
+                    <div className="se-row"><span>Tiền sân</span><strong>{money(selectedCourtTotal)}</strong></div>
+                    <div className="se-row"><span>Đồ ăn & nước tại quầy</span><strong>{money(selectedShopTotal)}</strong></div>
+                  </>}
+
                   <div className="se-row">
                     <span>Hình thức</span>
                     <strong>
@@ -1517,7 +1408,7 @@ export default function VenuesPage() {
                   >
                     <strong>Tổng tiền dự kiến</strong>
                     <strong className="se-price">
-                      {money(activeVenue.price)}
+                      {money(selectedCourtTotal + selectedShopTotal)}
                     </strong>
                   </div>
                 </div>
@@ -1629,7 +1520,8 @@ export default function VenuesPage() {
                   <strong>Tổng tiền</strong>
                   <strong className="se-price">
                     {money(
-                      bookingResult.totalAmount ||
+                      bookingResult.totalPrice ||
+                        bookingResult.totalAmount ||
                         bookingResult.price ||
                         activeVenue?.price
                     )}
@@ -1639,9 +1531,8 @@ export default function VenuesPage() {
 
               {bookingResult.paymentMethod === "BANK_TRANSFER" && (
                 <div className="se-error">
-                  Đơn đã chọn hình thức chuyển khoản. Hệ thống cần cung cấp
-                  thông tin tài khoản ngân hàng và xác nhận giao dịch từ
-                  Backend trước khi ghi nhận đã thanh toán.
+                  Yêu cầu đang chờ chủ sân xác nhận khoản chuyển. Trạng thái
+                  thanh toán sẽ được cập nhật sau khi chủ sân đối soát giao dịch.
                 </div>
               )}
 

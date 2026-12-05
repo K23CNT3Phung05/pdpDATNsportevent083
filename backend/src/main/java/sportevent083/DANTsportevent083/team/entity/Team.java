@@ -20,6 +20,18 @@ public class Team {
     @Column(nullable = false, length = 150)
     private String name;
 
+    @Column(length = 100)
+    private String sport = "Bóng đá";
+
+    @Column(name = "captain_name", length = 120)
+    private String captainName;
+
+    @Column(length = 25)
+    private String phone;
+
+    @Column(name = "member_count")
+    private Integer memberCount = 1;
+
     @Column(columnDefinition = "TEXT")
     private String description;
 
@@ -32,5 +44,7 @@ public class Team {
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
+        if (sport == null || sport.isBlank()) sport = "Bóng đá";
+        if (memberCount == null || memberCount < 1) memberCount = 1;
     }
 }

@@ -6,7 +6,7 @@ import {
   Lock, LoaderCircle, SlidersHorizontal, User, LogIn, UserPlus, ExternalLink
 } from "lucide-react";
 
-const API_BASE = "http://localhost:8080/api";
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "/api";
 const FALLBACK_IMAGE =
   "https://images.unsplash.com/photo-1517466787929-bc90951d0974?auto=format&fit=crop&w=900&q=80";
 
@@ -142,125 +142,9 @@ const SPORTS_DATA = [
   { id: "billiards", name: "Bi-a / Billiards", subtitle: "Bàn thi đấu lỗ & 3 băng", image: "https://images.unsplash.com/photo-1579403124614-197f69d8187b?auto=format&fit=crop&w=600&q=80" }
 ];
 
-// Dữ liệu sân thực tế kèm địa chỉ cụ thể & tọa độ GPS chính xác trên Google Maps
-const DEMO_VENUES = [
-  {
-    id: "demo-1",
-    name: "Sân Cầu Lông Kỳ Hòa Q10",
-    sport: "Cầu lông",
-    sportKey: "badminton",
-    provinceName: "TP. Hồ Chí Minh",
-    address: "238 Đường 3/2, Phường 12, Quận 10, TP. Hồ Chí Minh",
-    lat: 10.7753,
-    lng: 106.6698,
-    rating: 4.9,
-    reviews: 320,
-    price: 90000,
-    image: "https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?auto=format&fit=crop&w=800&q=80"
-  },
-  {
-    id: "demo-2",
-    name: "Sân Bóng Đá SkySport Thảo Điền",
-    sport: "Bóng đá",
-    sportKey: "football",
-    provinceName: "TP. Hồ Chí Minh",
-    address: "28 Quốc Hương, Thảo Điền, TP. Thủ Đức, TP. Hồ Chí Minh",
-    lat: 10.8034,
-    lng: 106.7336,
-    rating: 4.8,
-    reviews: 215,
-    price: 220000,
-    image: "https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=800&q=80"
-  },
-  {
-    id: "demo-3",
-    name: "Cụm Sân Pickleball Arena Thủ Đức",
-    sport: "Pickleball",
-    sportKey: "pickleball",
-    provinceName: "TP. Hồ Chí Minh",
-    address: "Đường Phạm Văn Đồng, Phường Linh Đông, TP. Thủ Đức, TP. Hồ Chí Minh",
-    lat: 10.8427,
-    lng: 106.7435,
-    rating: 5.0,
-    reviews: 140,
-    price: 170000,
-    image: "https://images.unsplash.com/photo-1554068865-24cecd4e34b8?auto=format&fit=crop&w=800&q=80"
-  },
-  {
-    id: "demo-4",
-    name: "Sân Pickleball G.S77 Khuất Duy Tiến",
-    sport: "Pickleball",
-    sportKey: "pickleball",
-    provinceName: "Hà Nội",
-    address: "Ngõ 12 Khuất Duy Tiến, Phường Thanh Xuân Trung, Quận Thanh Xuân, Hà Nội",
-    lat: 20.9964,
-    lng: 105.7988,
-    rating: 4.9,
-    reviews: 280,
-    price: 180000,
-    image: "https://images.unsplash.com/photo-1554068865-24cecd4e34b8?auto=format&fit=crop&w=800&q=80"
-  },
-  {
-    id: "demo-5",
-    name: "Cụm Sân Bóng Đá Cỏ Nhân Tạo Mỹ Đình",
-    sport: "Bóng đá",
-    sportKey: "football",
-    provinceName: "Hà Nội",
-    address: "Đường Lê Đức Thọ, Phường Mỹ Đình 1, Quận Nam Từ Liêm, Hà Nội",
-    lat: 21.0288,
-    lng: 105.7691,
-    rating: 4.8,
-    reviews: 310,
-    price: 260000,
-    image: "https://images.unsplash.com/photo-1575361204480-aadea25e6e68?auto=format&fit=crop&w=800&q=80"
-  },
-  {
-    id: "demo-6",
-    name: "Sân Cầu Lông Quân Khu 5 Đà Nẵng",
-    sport: "Cầu lông",
-    sportKey: "badminton",
-    provinceName: "Đà Nẵng",
-    address: "07 Duy Tân, Phường Hòa Cường Bắc, Quận Hải Châu, Đà Nẵng",
-    lat: 16.0434,
-    lng: 108.2156,
-    rating: 4.8,
-    reviews: 195,
-    price: 70000,
-    image: "https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?auto=format&fit=crop&w=800&q=80"
-  },
-  {
-    id: "demo-7",
-    name: "Hồ Bơi Bến Ninh Kiều Cần Thơ",
-    sport: "Bơi lội",
-    sportKey: "swimming",
-    provinceName: "Cần Thơ",
-    address: "209 Đường 30 Tháng 4, Phường Xuân Khánh, Quận Ninh Kiều, Cần Thơ",
-    lat: 10.0257,
-    lng: 105.7642,
-    rating: 4.9,
-    reviews: 112,
-    price: 120000,
-    image: "https://images.unsplash.com/photo-1530549387789-4c1017266635?auto=format&fit=crop&w=800&q=80"
-  },
-  {
-    id: "demo-8",
-    name: "CLB Billiards Hollywood Thủ Dầu Một",
-    sport: "Bi-a / Billiards",
-    sportKey: "billiards",
-    provinceName: "TP. Hồ Chí Minh",
-    address: "Đại lộ Bình Dương, Phường Phú Hòa, Thủ Dầu Một, TP. Hồ Chí Minh",
-    lat: 10.9804,
-    lng: 106.6519,
-    rating: 4.7,
-    reviews: 90,
-    price: 80000,
-    image: "https://images.unsplash.com/photo-1579403124614-197f69d8187b?auto=format&fit=crop&w=800&q=80"
-  }
-];
-
 const QUICK_QUESTIONS = ["Làm sao để đặt sân?", "Cách đăng ký giải đấu", "Tìm sân gần vị trí của tôi"];
 
-const formatVND = (value) => `${Number(value || 0).toLocaleString("vi-VN")}đ/giờ`;
+const formatVND = (value) => Number(value) > 0 ? `${Number(value).toLocaleString("vi-VN")}đ/giờ` : "Chưa xác minh giá";
 const todayISO = () => new Date().toLocaleDateString("en-CA");
 
 const normalizeVenue = (item) => {
@@ -285,15 +169,9 @@ const normalizeVenue = (item) => {
     reviews: Number(item.reviews ?? item.reviewCount ?? 0),
     price: Number(item.price ?? item.pricePerHour ?? 0),
     image: item.image ?? item.thumbnail ?? item.imageUrl ?? FALLBACK_IMAGE,
-    isDemo: false,
     provinceId: province?.id ?? ""
   };
 };
-
-const withProvince = (venue) => ({
-  ...venue,
-  provinceId: (findProvince(venue.provinceName) || findProvince(venue.address))?.id ?? ""
-});
 
 const readStoredUser = () => {
   try {
@@ -307,6 +185,18 @@ const readStoredUser = () => {
     localStorage.removeItem("user");
     return null;
   }
+};
+
+const readStoredLocation = (user) => {
+  if (!user || typeof window === "undefined") return null;
+  try {
+    const key = `se_location_${user.id ?? user.email ?? user.name}`;
+    const saved = JSON.parse(sessionStorage.getItem(key) || "null");
+    if (Number.isFinite(saved?.lat) && Number.isFinite(saved?.lng)) return saved;
+  } catch {
+    // An invalid or unavailable browser storage value should never block the home page.
+  }
+  return null;
 };
 
 const scrollToVenueList = () =>
@@ -350,9 +240,12 @@ export default function HomePage() {
   const chatInputRef = useRef(null);
 
   const [user, setUser] = useState(readStoredUser);
+  const userLocationKey = user ? `se_location_${user.id ?? user.email ?? user.name}` : null;
   const [venues, setVenues] = useState([]);
   const [loadingVenues, setLoadingVenues] = useState(true);
   const [venueError, setVenueError] = useState("");
+  const [sportsCatalog, setSportsCatalog] = useState(SPORTS_DATA);
+  const [recentBookings, setRecentBookings] = useState([]);
 
   const [sportFilter, setSportFilter] = useState("all");
   const [selectedProvince, setSelectedProvince] = useState("");
@@ -361,14 +254,15 @@ export default function HomePage() {
   const [searchDate, setSearchDate] = useState(todayISO);
 
   const [locating, setLocating] = useState(false);
-  const [locationLabel, setLocationLabel] = useState("");
-  const [userCoords, setUserCoords] = useState(null);
+  const [locationLabel, setLocationLabel] = useState(() => readStoredLocation(user)?.label || "");
+  const [userCoords, setUserCoords] = useState(() => readStoredLocation(user));
 
   const [toast, setToast] = useState(null);
   const [favorites, setFavorites] = useState(() => new Set());
   const [scrolled, setScrolled] = useState(false);
 
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [chatStatus, setChatStatus] = useState("checking");
   const [chatInput, setChatInput] = useState("");
   const [sendingChat, setSendingChat] = useState(false);
   const [messages, setMessages] = useState([
@@ -404,19 +298,66 @@ export default function HomePage() {
     };
   }, []);
 
-  /* ----- Yêu thích được lưu theo từng tài khoản ----- */
+  /* ----- Yêu thích đồng bộ từ cơ sở dữ liệu theo tài khoản ----- */
   useEffect(() => {
     if (!favoritesKey) {
       setFavorites(new Set());
       return;
     }
-    try {
-      const saved = JSON.parse(localStorage.getItem(favoritesKey) || "[]");
-      setFavorites(new Set(Array.isArray(saved) ? saved : []));
-    } catch {
-      setFavorites(new Set());
-    }
+    const token = localStorage.getItem("token");
+    if (!token) { setFavorites(new Set()); return; }
+    let active = true;
+    const syncFavorites = async () => {
+      try {
+        const response = await fetch(`${API_BASE}/favorites`, { headers: { Authorization: `Bearer ${token}` } });
+        if (!response.ok) throw new Error("Không tải được sân yêu thích.");
+        const current = await response.json();
+        const ids = new Set((Array.isArray(current) ? current : []).map(Number));
+        const legacy = JSON.parse(localStorage.getItem(favoritesKey) || "[]");
+        for (const id of (Array.isArray(legacy) ? legacy : []).map(Number).filter((value) => Number.isFinite(value) && !ids.has(value))) {
+          const saveResponse = await fetch(`${API_BASE}/favorites/${id}`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+          if (saveResponse.ok) ids.add(id);
+        }
+        localStorage.removeItem(favoritesKey);
+        if (active) setFavorites(ids);
+      } catch (error) {
+        if (active) setFavorites(new Set());
+      }
+    };
+    syncFavorites();
+    return () => { active = false; };
   }, [favoritesKey]);
+
+  /* ----- Danh mục môn được nạp từ dữ liệu hệ thống ----- */
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${API_BASE}/sports`, { headers: { Accept: "application/json" }, signal: controller.signal })
+      .then((response) => response.ok ? response.json() : [])
+      .then((items) => {
+        if (!Array.isArray(items) || !items.length) return;
+        setSportsCatalog(items.map((item) => ({
+          id: String(item.id),
+          name: item.name,
+          subtitle: item.description || "Môn thể thao trong danh mục SportEvent",
+          image: SPORTS_DATA.find((sport) => normalizeText(sport.name) === normalizeText(item.name))?.image || FALLBACK_IMAGE,
+        })));
+      })
+      .catch((error) => { if (error.name !== "AbortError") console.error("Không tải được danh mục môn:", error); });
+    return () => controller.abort();
+  }, []);
+
+  /* ----- Lịch đặt mới nhất hiển thị ngay khi khách đăng nhập ----- */
+  useEffect(() => {
+    const role = String(user?.role || localStorage.getItem("role") || "").replace(/^ROLE_/, "").toUpperCase();
+    const token = localStorage.getItem("token");
+    if (!user || !token || role !== "CUSTOMER") { setRecentBookings([]); return; }
+    let active = true;
+    fetch(`${API_BASE}/bookings/my-bookings`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((response) => response.ok ? response.json() : [])
+      .then((items) => { if (active) setRecentBookings(Array.isArray(items) ? items.slice(0, 3) : []); })
+      .catch(() => { if (active) setRecentBookings([]); });
+    return () => { active = false; };
+  }, [userLocationKey, user?.role]);
 
   /* ----- Hiệu ứng đổ bóng header khi cuộn ----- */
   useEffect(() => {
@@ -447,8 +388,8 @@ export default function HomePage() {
           : result.content ?? result.data ?? result.venues ?? [];
 
         if (list.length === 0) {
-          setVenueError("Máy chủ chưa có dữ liệu sân.");
-          setVenues(DEMO_VENUES.map((v) => ({ ...withProvince(v), isDemo: true })));
+          setVenueError("Chưa có cơ sở nào được chủ sân xác nhận giá, giờ hoạt động và mở đặt trên SportEvent.");
+          setVenues([]);
         } else {
           setVenues(list.map(normalizeVenue));
         }
@@ -456,7 +397,7 @@ export default function HomePage() {
         if (error.name === "AbortError") return;
         console.error("Lỗi tải sân:", error);
         setVenueError("Chưa kết nối được dữ liệu sân từ máy chủ.");
-        setVenues(DEMO_VENUES.map((v) => ({ ...withProvince(v), isDemo: true })));
+        setVenues([]);
       } finally {
         if (!controller.signal.aborted) setLoadingVenues(false);
       }
@@ -482,6 +423,20 @@ export default function HomePage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isChatOpen]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${API_BASE}/ai/status`, { headers: { Accept: "application/json" }, signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const status = await response.json();
+        setChatStatus(status?.available ? (status.geminiConfigured ? "gemini-configured" : "local") : "offline");
+      })
+      .catch((error) => {
+        if (error.name !== "AbortError") setChatStatus("offline");
+      });
+    return () => controller.abort();
+  }, []);
+
   /* ----- Số sân theo từng tỉnh để hiển thị trong danh sách chọn ----- */
   const provinceCounts = useMemo(() => {
     const counts = {};
@@ -503,7 +458,7 @@ export default function HomePage() {
     VIETNAM_PROVINCES.find((p) => p.id === selectedProvince)?.name || "";
 
   /* ----- Định vị GPS thực tế, đối chiếu tỉnh/thành & khoảng cách tới sân ----- */
-  const handleDetectGPS = () => {
+  const handleDetectGPS = (automatic = false) => {
     if (!navigator.geolocation) {
       showNotify("Trình duyệt của bạn không hỗ trợ định vị GPS.");
       return;
@@ -515,7 +470,8 @@ export default function HomePage() {
     navigator.geolocation.getCurrentPosition(
       async (position) => {
         const { latitude, longitude } = position.coords;
-        setUserCoords({ lat: latitude, lng: longitude });
+        const coords = { lat: latitude, lng: longitude };
+        setUserCoords(coords);
 
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 8000);
@@ -571,6 +527,9 @@ export default function HomePage() {
         if (matched) {
           setSelectedProvince(matched.id);
           setLocationLabel(matched.name);
+          if (userLocationKey) {
+            try { sessionStorage.setItem(userLocationKey, JSON.stringify({ ...coords, label: matched.name, provinceId: matched.id })); } catch { /* GPS can still be used for this visit. */ }
+          }
           setSortBy("nearest");
           const count = provinceCounts[matched.id] || 0;
           showNotify(
@@ -578,14 +537,18 @@ export default function HomePage() {
               ? `📍 Vị trí hiện tại: ${matched.name} (${latitude.toFixed(4)}, ${longitude.toFixed(4)}) — có ${count} sân gần bạn.`
               : `📍 Vị trí hiện tại: ${matched.name} — chưa có sân liên kết tại đây.`
           );
-          scrollToVenueList();
+          if (!automatic) scrollToVenueList();
         } else {
-          setLocationLabel(`${latitude.toFixed(3)}, ${longitude.toFixed(3)}`);
+          const label = areaText || `${latitude.toFixed(3)}, ${longitude.toFixed(3)}`;
+          setLocationLabel(label);
+          if (userLocationKey) {
+            try { sessionStorage.setItem(userLocationKey, JSON.stringify({ ...coords, label })); } catch { /* GPS can still be used for this visit. */ }
+          }
           setSortBy("nearest");
           showNotify(
             `📍 Đã lấy GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})${areaText ? ` - ${areaText}` : ""}. Đã sắp xếp sân gần bạn nhất.`
           );
-          scrollToVenueList();
+          if (!automatic) scrollToVenueList();
         }
       },
       (error) => {
@@ -601,6 +564,41 @@ export default function HomePage() {
     );
   };
 
+  // After sign-in, ask the browser for location once. The browser still controls consent;
+  // saved coordinates are scoped to this tab and account and are never sent to the server.
+  const autoLocateAttempted = useRef(false);
+  const autoLocateAccount = useRef(null);
+  useEffect(() => {
+    if (autoLocateAccount.current !== userLocationKey) {
+      autoLocateAccount.current = userLocationKey;
+      autoLocateAttempted.current = false;
+    }
+    if (!isLoggedIn) {
+      autoLocateAttempted.current = false;
+      setUserCoords(null);
+      setLocationLabel("");
+      setSelectedProvince("");
+      setSortBy("default");
+      return;
+    }
+    const saved = readStoredLocation(user);
+    if (saved) {
+      setUserCoords(saved);
+      setLocationLabel(saved.label || "");
+      if (saved.provinceId) setSelectedProvince(saved.provinceId);
+      setSortBy("nearest");
+      autoLocateAttempted.current = true;
+      return;
+    }
+    setUserCoords(null);
+    setLocationLabel("");
+    setSelectedProvince("");
+    if (!autoLocateAttempted.current) {
+      autoLocateAttempted.current = true;
+      handleDetectGPS(true);
+    }
+  }, [isLoggedIn, userLocationKey]);
+
   const handleProvinceChange = (event) => {
     const value = event.target.value;
     setSelectedProvince(value);
@@ -609,15 +607,19 @@ export default function HomePage() {
 
   /* ----- Lọc & sắp xếp (kèm khoảng cách km thực tế nếu có GPS) ----- */
   const filteredVenues = useMemo(() => {
-    const sportName = normalizeText(SPORTS_DATA.find((s) => s.id === sportFilter)?.name || "");
+    const selectedSport = sportsCatalog.find((sport) => String(sport.id) === String(sportFilter))
+      || SPORTS_DATA.find((sport) => sport.id === sportFilter);
+    const sportName = normalizeText(selectedSport?.name || "");
+    const sportFragments = sportName.split(/\s*(?:&|\/|,|\s-\s|\(|\))\s*/).filter((value) => value.length > 1);
     const searchText = normalizeText(keyword);
 
     const result = venues
       .filter((venue) => {
         const matchSport =
           sportFilter === "all" ||
-          venue.sportKey === sportFilter ||
-          normalizeText(venue.sport) === sportName;
+          venue.sportKey === selectedSport?.id ||
+          normalizeText(venue.sport) === sportName ||
+          sportFragments.some((fragment) => normalizeText(venue.sport).includes(fragment));
         const matchProvince = !selectedProvince || venue.provinceId === selectedProvince;
         const matchKeyword =
           !searchText ||
@@ -641,11 +643,11 @@ export default function HomePage() {
     } else if (sortBy === "priceDesc") {
       result.sort((a, b) => b.price - a.price);
     } else if (sortBy === "rating") {
-      result.sort((a, b) => b.rating - a.rating);
+      result.sort((a, b) => Number(b.reviews > 0) - Number(a.reviews > 0) || b.rating - a.rating || b.reviews - a.reviews);
     }
 
     return result;
-  }, [venues, sportFilter, selectedProvince, keyword, sortBy, userCoords]);
+  }, [venues, sportsCatalog, sportFilter, selectedProvince, keyword, sortBy, userCoords]);
 
   const resetFilters = () => {
     setSportFilter("all");
@@ -668,6 +670,9 @@ export default function HomePage() {
 
   /* ----- Tài khoản ----- */
   const clearSession = () => {
+    if (userLocationKey) {
+      try { sessionStorage.removeItem(userLocationKey); } catch { /* storage can be disabled by the browser. */ }
+    }
     localStorage.removeItem("token");
     localStorage.removeItem("role");
     localStorage.removeItem("user");
@@ -675,32 +680,69 @@ export default function HomePage() {
     setFavorites(new Set());
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    const token = localStorage.getItem("token");
+    if (token) {
+      try {
+        await fetch(`${API_BASE}/auth/logout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token }),
+        });
+      } catch {
+        // ignore logout network failure
+      }
+    }
     clearSession();
     showNotify("Đã đăng xuất tài khoản.");
   };
 
-  const toggleFavorite = (venue, event) => {
+  const getDashboardPath = () => {
+    const r = String(localStorage.getItem("role") || user?.role || "").replace(/^ROLE_/, "").toUpperCase();
+    if (r === "ADMIN") return "/admin/dashboard";
+    if (r === "OWNER") return "/owner/dashboard";
+    if (r === "ORGANIZER") return "/organizer/dashboard";
+    return "/profile";
+  };
+
+  const getDashboardLabel = () => {
+    const r = String(localStorage.getItem("role") || user?.role || "").replace(/^ROLE_/, "").toUpperCase();
+    if (r === "ADMIN") return "Quản trị";
+    if (r === "OWNER") return "Chủ sân";
+    if (r === "ORGANIZER") return "Ban tổ chức";
+    return "Tài khoản";
+  };
+
+  const toggleFavorite = async (venue, event) => {
     event.stopPropagation();
     if (!requireLogin("Đăng nhập để lưu sân yêu thích.")) return;
 
     const next = new Set(favorites);
-    const removing = next.has(venue.id);
-    if (removing) next.delete(venue.id);
-    else next.add(venue.id);
+    const venueId = Number(venue.id);
+    const removing = next.has(venueId);
+    if (removing) next.delete(venueId);
+    else next.add(venueId);
 
     setFavorites(next);
     try {
-      localStorage.setItem(favoritesKey, JSON.stringify([...next]));
+      const token = localStorage.getItem("token");
+      const response = await fetch(`${API_BASE}/favorites/${venueId}`, {
+        method: removing ? "DELETE" : "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || "Không thể cập nhật sân yêu thích.");
     } catch (error) {
-      console.error("Không lưu được danh sách yêu thích:", error);
+      setFavorites(favorites);
+      showNotify(error.message || "Không thể cập nhật sân yêu thích.");
+      return;
     }
     showNotify(removing ? "Đã bỏ khỏi danh sách yêu thích." : "Đã thêm vào danh sách yêu thích ❤️");
   };
 
   /* ----- Đặt sân & giải đấu: bắt buộc đăng nhập ----- */
   const handleBooking = (venue) => {
-    const targetUrl = venue?.isDemo ? "/venues" : `/venues?venueId=${encodeURIComponent(venue.id)}`;
+    const targetUrl = `/venues?venueId=${encodeURIComponent(venue.id)}`;
     if (!requireLogin("Vui lòng đăng nhập trước khi đặt sân.", targetUrl)) return;
     navigate(targetUrl);
   };
@@ -766,6 +808,9 @@ export default function HomePage() {
 
       const data = await response.json();
       const answer = extractGeminiAnswer(data);
+      const provider = data?.data?.provider ?? data?.provider;
+      if (provider === "GEMINI") setChatStatus("gemini");
+      else setChatStatus(chatStatus === "gemini-configured" || chatStatus === "fallback" ? "fallback" : "local");
       pushBot(
         answer || "Mình chưa nhận được nội dung trả lời từ AI. Bạn thử hỏi lại nhé.",
         !answer
@@ -797,7 +842,7 @@ export default function HomePage() {
         html { scroll-behavior: smooth; }
         .se-home {
           min-height: 100vh; background: #f8fafc; color: #111827;
-          font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+          font-family: var(--se-font);
           font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased;
         }
         .se-home button, .se-home input, .se-home select { font-family: inherit; font-size: inherit; line-height: inherit; color: inherit; }
@@ -880,26 +925,27 @@ export default function HomePage() {
         .se-icon-btn.active svg { animation: se-pop .3s ease; }
 
         /* HERO */
-        .se-hero { color: white; padding: 68px 0 60px; background: linear-gradient(90deg, rgba(4,120,87,.95), rgba(5,150,105,.82), rgba(6,78,59,.9)), url("https://images.unsplash.com/photo-1517466787929-bc90951d0974?auto=format&fit=crop&w=1920&q=80") center/cover; }
+        .se-hero { color: white; padding: 76px 0 68px; background: linear-gradient(90deg, rgba(4,65,53,.92), rgba(5,120,87,.78), rgba(6,78,59,.84)), url("https://images.unsplash.com/photo-1517466787929-bc90951d0974?auto=format&fit=crop&w=1920&q=80") center/cover; }
         .se-hero > .se-container { animation: se-rise .7s ease both; }
         .se-hero h1 { font-size: clamp(32px, 4.5vw, 52px); font-weight: 900; line-height: 1.18; letter-spacing: -.02em; }
         .se-hero-highlight { color: #facc15; font-style: italic; text-shadow: 0 2px 10px rgba(0,0,0,.35); }
-        .se-hero p { margin-top: 14px; font-size: 16px; color: #ecfdf5; }
+        .se-hero p { margin: 14px auto 0; max-width: 650px; font-size: 15px; line-height: 1.7; color: #ecfdf5; }
 
         /* SEARCH BAR */
         .se-search {
-          margin: 32px auto 0; max-width: 980px; background: white; color: #111827;
-          border-radius: 999px; padding: 8px 10px 8px 22px;
-          box-shadow: 0 18px 40px rgba(0,0,0,.18);
+          margin: 34px auto 0; max-width: 1050px; background: rgba(255,255,255,.98); color: #111827;
+          border: 1px solid rgba(255,255,255,.68); border-radius: 24px; padding: 12px 14px 12px 24px;
+          box-shadow: 0 24px 58px rgba(2,35,29,.3); backdrop-filter: blur(12px);
           display: grid; grid-template-columns: 1fr 1.15fr 1fr auto; align-items: center;
         }
-        .se-search-field { display: flex; align-items: center; gap: 10px; padding: 4px 16px; border-right: 1px solid #e5e7eb; min-width: 0; }
+        .se-search-field { display: flex; align-items: center; gap: 12px; padding: 8px 18px; border-right: 1px solid #e5e7eb; min-width: 0; transition: background .2s; }
+        .se-search-field:focus-within { background: #f0fdf9; border-radius: 12px; }
         .se-search-field:first-child { padding-left: 0; }
         .se-search-field:nth-child(3) { border-right: 0; padding-right: 12px; }
         .se-search-field > div { min-width: 0; flex: 1; }
-        .se-search-field label { display: block; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #9ca3af; }
-        .se-search-field select, .se-search-field input { width: 100%; border: 0; background: transparent; font-weight: 700; outline: 0; cursor: pointer; }
-        .se-search-submit { height: 44px; padding: 0 22px; border-radius: 999px; }
+        .se-search-field label { display: block; margin-bottom: 3px; font-size: 10px; font-weight: 800; letter-spacing: .055em; text-transform: uppercase; color: #82918d; }
+        .se-search-field select, .se-search-field input { width: 100%; min-height: 24px; border: 0; background: transparent; color: #17332c; font-weight: 750; outline: 0; cursor: pointer; }
+        .se-search-submit { height: 48px; padding: 0 24px; border-radius: 15px; box-shadow: 0 8px 18px rgba(5,150,105,.2); }
 
         /* SECTIONS & GRIDS */
         .se-section { padding: 44px 0; }
@@ -1083,12 +1129,13 @@ export default function HomePage() {
               {!isLoggedIn && <Lock size={13} />}
               <Trophy size={15} /> Giải đấu
             </button>
+            <button type="button" onClick={() => goTo("/shop")}>🛒 Cửa hàng</button>
             <button type="button" onClick={() => goTo("/news")}><Search size={15} /> Tin tức</button>
           </nav>
 
           <div className="se-header-actions">
             <div className="se-gps-group">
-              <button type="button" className="se-btn se-btn-outline" onClick={handleDetectGPS} disabled={locating}>
+              <button type="button" className="se-btn se-btn-outline" onClick={() => handleDetectGPS()} disabled={locating}>
                 {locating ? <LoaderCircle size={15} className="se-spin" /> : <Navigation size={15} />}
                 <span>{locating ? "Đang định vị..." : (locationLabel || "Định vị GPS")}</span>
               </button>
@@ -1108,8 +1155,18 @@ export default function HomePage() {
 
             {user ? (
               <div className="se-user-chip">
-                <div className="se-avatar">{user.name.charAt(0).toUpperCase()}</div>
-                <span className="se-user-name" title={user.name}>{user.name}</span>
+                <button
+                  type="button"
+                  onClick={() => goTo(getDashboardPath())}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 7, background: "transparent", border: 0, color: "inherit", cursor: "pointer", padding: 0 }}
+                  title="Mở bảng điều khiển tài khoản"
+                >
+                  <div className="se-avatar">{user.name.charAt(0).toUpperCase()}</div>
+                  <span className="se-user-name" title={user.name}>{user.name}</span>
+                  <span style={{ fontSize: 10.5, fontWeight: 800, background: "rgba(16,185,129,0.28)", color: "#a7f3d0", padding: "2px 7px", borderRadius: 999 }}>
+                    {getDashboardLabel()}
+                  </span>
+                </button>
                 <button type="button" className="se-logout" onClick={handleLogout} title="Đăng xuất" aria-label="Đăng xuất">
                   <LogOut size={14} />
                 </button>
@@ -1135,7 +1192,7 @@ export default function HomePage() {
             Đặt sân thể thao <br />
             <span className="se-hero-highlight">Nhanh chóng - Tiện lợi</span>
           </h1>
-          <p>Kết nối 34 tỉnh / thành phố - Định vị GPS & chỉ đường Google Maps trực tiếp</p>
+          <p>Tìm sân còn trống gần bạn, xem giá rõ ràng và mở chỉ đường trực tiếp trên Google Maps.</p>
 
           <div className="se-search" style={{ textAlign: "left" }}>
             <div className="se-search-field">
@@ -1144,7 +1201,7 @@ export default function HomePage() {
                 <label htmlFor="se-sport-select">Môn thể thao</label>
                 <select id="se-sport-select" value={sportFilter} onChange={(e) => setSportFilter(e.target.value)}>
                   <option value="all">Tất cả môn thể thao</option>
-                  {SPORTS_DATA.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  {sportsCatalog.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
                 </select>
               </div>
             </div>
@@ -1152,7 +1209,7 @@ export default function HomePage() {
             <div className="se-search-field">
               <MapPin color="#059669" size={18} />
               <div>
-                <label htmlFor="se-province-select">34 Tỉnh / Thành phố</label>
+                <label htmlFor="se-province-select">{locationLabel ? `Khu vực · ${locationLabel}` : "Khu vực / Tỉnh thành"}</label>
                 <select id="se-province-select" value={selectedProvince} onChange={handleProvinceChange}>
                   <option value="">Toàn quốc ({venues.length} sân)</option>
                   {provinceOptions.map((p) => (
@@ -1179,6 +1236,13 @@ export default function HomePage() {
         </div>
       </section>
 
+      {recentBookings.length > 0 && <section className="se-section" style={{ paddingBottom: 8 }}>
+        <div className="se-container">
+          <div className="se-section-head"><div><h2><Calendar size={18} color="#059669"/> Lịch đặt gần đây của bạn</h2><p className="se-section-sub">Đơn mới nhất được đồng bộ từ tài khoản của bạn.</p></div><button type="button" className="se-btn-ghost" onClick={() => goTo("/my-bookings")}>Xem toàn bộ lịch sử <ChevronRight size={15}/></button></div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>{recentBookings.map((booking) => <article key={booking.id} className="se-card" style={{ padding: 16 }}><div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><strong>{booking.venueName || "Sân thể thao"}</strong><span style={{ fontSize: 11, fontWeight: 800, color: booking.status === "CONFIRMED" ? "#047857" : booking.status === "CANCELLED" ? "#be123c" : "#a16207" }}>{({ PENDING: "Chờ xác nhận", CONFIRMED: "Đã xác nhận", COMPLETED: "Hoàn tất", CANCELLED: "Đã hủy" })[booking.status] || booking.status}</span></div><p style={{ marginTop: 6, color: "#64748b", fontSize: 12 }}>{booking.bookingDate} · {booking.timeSlot} · {formatVND(booking.totalPrice)}</p><button type="button" className="se-btn se-btn-gray" style={{ marginTop: 10, height: 32 }} onClick={() => goTo("/my-bookings")}>Mã {booking.bookingCode || `#${booking.id}`} · Chi tiết</button></article>)}</div>
+        </div>
+      </section>}
+
       {/* MÔN THỂ THAO PHỔ BIẾN */}
       <section className="se-section">
         <div className="se-container">
@@ -1193,7 +1257,9 @@ export default function HomePage() {
 
           <div className="se-sports-grid">
             {SPORTS_DATA.map((sport) => {
-              const selected = sportFilter === sport.id;
+              const option = sportsCatalog.find((item) => normalizeText(item.name) === normalizeText(sport.name));
+              const optionId = option ? String(option.id) : sport.id;
+              const selected = sportFilter === optionId;
               return (
                 <div
                   key={sport.id}
@@ -1202,13 +1268,13 @@ export default function HomePage() {
                   aria-pressed={selected}
                   className={`se-card se-sport-card ${selected ? "selected" : ""}`}
                   onClick={() => {
-                    setSportFilter(selected ? "all" : sport.id);
+                    setSportFilter(selected ? "all" : optionId);
                     scrollToVenueList();
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      setSportFilter(selected ? "all" : sport.id);
+                      setSportFilter(selected ? "all" : optionId);
                       scrollToVenueList();
                     }
                   }}
@@ -1219,6 +1285,10 @@ export default function HomePage() {
                 </div>
               );
             })}
+          </div>
+          <div style={{ marginTop: 18, borderTop: "1px solid #e5e7eb", paddingTop: 16 }}>
+            <div className="se-section-head" style={{ marginBottom: 10 }}><div><h3 style={{ fontSize: 15, fontWeight: 850 }}>Đầy đủ môn thi đấu 2026</h3><p className="se-section-sub">48 môn theo chương trình Đại hội Thể thao toàn quốc lần thứ X, cập nhật từ danh mục máy chủ.</p></div><a href="https://tdtt.gov.vn/van-ban-%C4%91htttq-x/id/94327/quyet-dinh-ban-hanh-dieu-le-dai-hoi-the-thao-toan-quoc-lan-thu-x-nam-2026" target="_blank" rel="noopener noreferrer" className="se-btn-ghost">Nguồn Cục TDTT <ExternalLink size={13}/></a></div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{sportsCatalog.map((sport) => { const selected = String(sport.id) === String(sportFilter); return <button key={sport.id} type="button" className={`se-btn ${selected ? "se-btn-primary" : "se-btn-gray"}`} style={{ height: 32, padding: "0 11px", fontSize: 12 }} onClick={() => { setSportFilter(selected ? "all" : String(sport.id)); scrollToVenueList(); }}>{sport.name}</button>; })}</div>
           </div>
         </div>
       </section>
@@ -1270,7 +1340,7 @@ export default function HomePage() {
 
           {venueError && !loadingVenues && (
             <div className="se-notice" role="status">
-              <span>{venueError} Đang hiển thị dữ liệu mẫu để bạn xem trước giao diện.</span>
+              <span>{venueError}</span>
               <button type="button" className="se-btn se-btn-gray" onClick={() => window.location.reload()}>Tải lại</button>
             </div>
           )}
@@ -1310,7 +1380,7 @@ export default function HomePage() {
                         <Heart size={16} fill={isFav ? "currentColor" : "none"} />
                       </button>
                     </div>
-                    {venue.rating > 0 && (
+                    {venue.reviews > 0 && venue.rating > 0 && (
                       <div className="se-rating">
                         <Star size={14} fill="#facc15" color="#facc15" />
                         {venue.rating.toFixed(1)}
@@ -1358,8 +1428,8 @@ export default function HomePage() {
           ) : (
             <div className="se-empty">
               <AlertCircle size={30} />
-              <h3>Chưa có sân phù hợp</h3>
-              <p>Chưa tìm thấy sân theo điều kiện bạn chọn. Bạn có thể đổi bộ lọc hoặc xem sân tại TP. Hồ Chí Minh.</p>
+              <h3>{venues.length === 0 ? "Chưa có sân đã xác minh" : "Chưa có sân phù hợp"}</h3>
+              <p>{venues.length === 0 ? "Danh sách chỉ hiển thị cơ sở đã xác nhận giá, khung giờ và tọa độ. Chủ sân có thể đăng nhập để cập nhật thông tin thật." : "Chưa tìm thấy sân theo điều kiện bạn chọn. Bạn có thể đổi bộ lọc hoặc xem sân tại TP. Hồ Chí Minh."}</p>
               <div className="se-empty-actions">
                 {selectedProvince !== "hcm" && (
                   <button type="button" className="se-btn se-btn-primary" onClick={() => { setSelectedProvince("hcm"); }}>
@@ -1474,7 +1544,9 @@ export default function HomePage() {
                 </div>
                 <div>
                   <h4>Bé 2 (AI Assistant)</h4>
-                  <span>● Trực tuyến hỗ trợ</span>
+                  <span style={{ color: chatStatus === "offline" ? "#fecaca" : undefined }}>
+                    {chatStatus === "checking" ? "● Đang kết nối..." : chatStatus === "offline" ? "● Chưa kết nối máy chủ" : chatStatus === "gemini" ? "● Gemini đang trả lời" : chatStatus === "fallback" ? "● Gemini tạm lỗi · đang dùng trợ lý dự phòng" : chatStatus === "gemini-configured" ? "● Gemini đã cấu hình · kiểm tra khi gửi" : "● Trợ lý nội bộ · chưa cấu hình Gemini"}
+                  </span>
                 </div>
               </div>
               <button

@@ -12,5 +12,7 @@ public interface TournamentRepository extends JpaRepository<Tournament, Long> {
 
     List<Tournament> findByStatus(TournamentStatus status);
 
+    List<Tournament> findByStatusIn(List<TournamentStatus> statuses);
+
     List<Tournament> findByOrganizerId(Long organizerId);
 }

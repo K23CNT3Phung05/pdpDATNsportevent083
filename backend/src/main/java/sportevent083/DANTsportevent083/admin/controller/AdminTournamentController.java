@@ -4,10 +4,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import sportevent083.DANTsportevent083.admin.dto.ApprovalRequestDTO;
 import sportevent083.DANTsportevent083.admin.service.AdminTournamentService;
+import sportevent083.DANTsportevent083.tournament.dto.TournamentResponse;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/admin/tournaments")
-@CrossOrigin(origins = "http://localhost:8080")
 public class AdminTournamentController {
 
     private final AdminTournamentService tournamentService;
@@ -16,14 +18,18 @@ public class AdminTournamentController {
         this.tournamentService = tournamentService;
     }
 
+    @GetMapping
+    public ResponseEntity<List<TournamentResponse>> getAllTournaments() {
+        return ResponseEntity.ok(tournamentService.getAllTournaments());
+    }
+
     @GetMapping("/pending")
-    public ResponseEntity<?> getPendingTournaments() {
+    public ResponseEntity<List<TournamentResponse>> getPendingTournaments() {
         return ResponseEntity.ok(tournamentService.getPendingTournaments());
     }
 
     @PutMapping("/{id}/status")
     public ResponseEntity<String> updateTournamentStatus(@PathVariable Long id, @RequestBody ApprovalRequestDTO request) {
-        // Xử lý cập nhật trạng thái kèm lý do (nếu bị từ chối)
         tournamentService.updateTournamentStatus(id, request.getStatus(), request.getReason());
         return ResponseEntity.ok("Cập nhật trạng thái giải đấu thành công!");
     }

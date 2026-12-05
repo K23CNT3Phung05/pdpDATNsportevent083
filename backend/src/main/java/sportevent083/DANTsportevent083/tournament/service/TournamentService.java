@@ -1,44 +1,78 @@
 package sportevent083.DANTsportevent083.tournament.service;
+
 import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
-import sportevent083.DANTsportevent083.tournament.dto.TournamentCreateRequest;
-import sportevent083.DANTsportevent083.tournament.dto.TournamentResponse;
+import sportevent083.DANTsportevent083.match.entity.MatchEntity;
+import sportevent083.DANTsportevent083.match.repository.MatchRepository;
+import sportevent083.DANTsportevent083.payment.entity.PaymentMethod;
+import sportevent083.DANTsportevent083.payment.entity.PaymentStatus;
+import sportevent083.DANTsportevent083.tournament.dto.*;
 import sportevent083.DANTsportevent083.tournament.entity.Tournament;
+import sportevent083.DANTsportevent083.tournament.entity.TournamentRegistration;
 import sportevent083.DANTsportevent083.tournament.entity.TournamentStatus;
+import sportevent083.DANTsportevent083.tournament.repository.TournamentRegistrationRepository;
 import sportevent083.DANTsportevent083.tournament.repository.TournamentRepository;
 import sportevent083.DANTsportevent083.user.entity.User;
+import sportevent083.DANTsportevent083.user.entity.UserRole;
 import sportevent083.DANTsportevent083.user.repository.UserRepository;
+import sportevent083.DANTsportevent083.notification.service.NotificationService;
 
-import java.util.List;
+import java.util.*;
 import java.util.stream.Collectors;
+import java.time.LocalDate;
 
 @Service
 public class TournamentService {
 
-    private final TournamentRepository tournamentRepository;
-    private final UserRepository userRepository;
+    private static final List<TournamentStatus> PUBLIC_STATUSES = List.of(
+            TournamentStatus.OPEN,
+            TournamentStatus.APPROVED,
+            TournamentStatus.UPCOMING,
+            TournamentStatus.ONGOING,
+            TournamentStatus.COMPLETED
+    );
 
-    public TournamentService(TournamentRepository tournamentRepository, UserRepository userRepository) {
+    private final TournamentRepository tournamentRepository;
+    private final TournamentRegistrationRepository registrationRepository;
+    private final MatchRepository matchRepository;
+    private final UserRepository userRepository;
+    private final NotificationService notificationService;
+
+    public TournamentService(
+            TournamentRepository tournamentRepository,
+            TournamentRegistrationRepository registrationRepository,
+            MatchRepository matchRepository,
+            UserRepository userRepository,
+            NotificationService notificationService) {
         this.tournamentRepository = tournamentRepository;
+        this.registrationRepository = registrationRepository;
+        this.matchRepository = matchRepository;
         this.userRepository = userRepository;
+        this.notificationService = notificationService;
     }
 
-    // 1. Lấy danh sách giải đấu đã được duyệt (APPROVED) để người dùng xem và đăng ký
     public List<TournamentResponse> getApprovedTournaments() {
-        return tournamentRepository.findByStatus(TournamentStatus.APPROVED)
+        Map<Long, String> userNames = userRepository.findAll().stream()
+                .collect(Collectors.toMap(User::getId, User::getFullName, (a, b) -> a));
+
+        return tournamentRepository.findByStatusIn(PUBLIC_STATUSES)
                 .stream()
-                .map(TournamentResponse::from)
+                .map(t -> toFullResponse(t, userNames.get(t.getOrganizerId())))
                 .collect(Collectors.toList());
     }
 
-    // 2. Xem chi tiết giải đấu theo ID
     public TournamentResponse getTournamentById(Long id) {
         Tournament tournament = tournamentRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy giải đấu với ID: " + id));
-        return TournamentResponse.from(tournament);
+        if (!PUBLIC_STATUSES.contains(tournament.getStatus())) {
+            throw new IllegalArgumentException("Không tìm thấy giải đấu với ID: " + id);
+        }
+        String creatorName = userRepository.findById(tournament.getOrganizerId())
+                .map(User::getFullName)
+                .orElse(null);
+        return toFullResponse(tournament, creatorName);
     }
 
-    // 3. Nhà tổ chức (Organizer) tạo giải đấu mới (Trạng thái mặc định: PENDING chờ Admin duyệt)
     @Transactional
     public TournamentResponse createTournament(String organizerEmail, TournamentCreateRequest request) {
         User organizer = userRepository.findByEmailIgnoreCase(organizerEmail.trim())
@@ -55,20 +89,264 @@ public class TournamentService {
         tournament.setStartDate(request.startDate());
         tournament.setEndDate(request.endDate());
         tournament.setMaxTeams(request.maxTeams());
-        tournament.setStatus(TournamentStatus.PENDING);
+        tournament.setSport(request.sport() != null && !request.sport().isBlank() ? request.sport().trim() : "Bóng đá");
+        tournament.setLocation(request.location() != null && !request.location().isBlank() ? request.location().trim() : "Sân vận động trung tâm");
+        tournament.setFee(request.fee() != null ? request.fee() : 0.0);
+        tournament.setCategories(request.categories() != null && !request.categories().isBlank() ? request.categories().trim() : "Hạng mục chung");
+        tournament.setRules(request.rules() != null ? request.rules().trim() : null);
+        tournament.setPrizes(request.prizes() != null ? request.prizes().trim() : null);
+        tournament.setImageUrl(request.imageUrl() != null && !request.imageUrl().isBlank() ? request.imageUrl().trim() : null);
+
+        TournamentStatus initialStatus = organizer.getRole() == UserRole.ADMIN
+                ? TournamentStatus.OPEN
+                : TournamentStatus.PENDING;
+        tournament.setStatus(initialStatus);
 
         Tournament savedTournament = tournamentRepository.save(tournament);
-        return TournamentResponse.from(savedTournament);
+        return toFullResponse(savedTournament, organizer.getFullName());
     }
 
-    // 4. Lấy danh sách giải đấu do nhà tổ chức hiện tại quản lý
+    @Transactional
+    public TournamentResponse updateTournament(Long id, String requesterEmail, TournamentCreateRequest request) {
+        User requester = userRepository.findByEmailIgnoreCase(requesterEmail.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản."));
+        Tournament tournament = tournamentRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy giải đấu với ID: " + id));
+
+        if (!tournament.getOrganizerId().equals(requester.getId()) && requester.getRole() != UserRole.ADMIN) {
+            throw new SecurityException("Bạn không có quyền chỉnh sửa giải đấu này.");
+        }
+
+        if (request.endDate().isBefore(request.startDate())) {
+            throw new IllegalArgumentException("Ngày kết thúc giải đấu phải sau hoặc trùng với ngày bắt đầu.");
+        }
+
+        tournament.setName(request.name().trim());
+        tournament.setDescription(request.description() != null ? request.description().trim() : null);
+        tournament.setStartDate(request.startDate());
+        tournament.setEndDate(request.endDate());
+        tournament.setMaxTeams(request.maxTeams());
+        if (request.sport() != null && !request.sport().isBlank()) tournament.setSport(request.sport().trim());
+        if (request.location() != null && !request.location().isBlank()) tournament.setLocation(request.location().trim());
+        if (request.fee() != null) tournament.setFee(request.fee());
+        if (request.categories() != null && !request.categories().isBlank()) tournament.setCategories(request.categories().trim());
+        if (request.rules() != null) tournament.setRules(request.rules().trim());
+        if (request.prizes() != null) tournament.setPrizes(request.prizes().trim());
+        if (request.imageUrl() != null && !request.imageUrl().isBlank()) tournament.setImageUrl(request.imageUrl().trim());
+        return toFullResponse(tournamentRepository.save(tournament), requester.getFullName());
+    }
+
     public List<TournamentResponse> getMyTournaments(String organizerEmail) {
         User organizer = userRepository.findByEmailIgnoreCase(organizerEmail.trim())
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản."));
 
         return tournamentRepository.findByOrganizerId(organizer.getId())
                 .stream()
-                .map(TournamentResponse::from)
+                .map(t -> toFullResponse(t, organizer.getFullName()))
                 .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public TournamentRegistrationResponse registerTeam(String userEmail, TournamentRegistrationRequest request) {
+        User user = userRepository.findByEmailIgnoreCase(userEmail.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông tin người dùng."));
+
+        Tournament tournament = tournamentRepository.findById(request.tournamentId())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy giải đấu với ID: " + request.tournamentId()));
+
+        if (tournament.getStatus() != TournamentStatus.OPEN && tournament.getStatus() != TournamentStatus.APPROVED) {
+            throw new IllegalStateException("Giải đấu hiện không ở trạng thái mở đăng ký.");
+        }
+        if (tournament.getStartDate().isBefore(LocalDate.now())) {
+            throw new IllegalStateException("Giải đấu đã bắt đầu, không thể nhận thêm đăng ký.");
+        }
+
+        long activeCount = registrationRepository.countByTournamentIdAndStatusNot(tournament.getId(), "REJECTED");
+        if (activeCount >= tournament.getMaxTeams()) {
+            throw new IllegalStateException("Giải đấu đã đủ số lượng đội tối đa (" + tournament.getMaxTeams() + " đội).");
+        }
+
+        if (registrationRepository.existsByTournamentIdAndTeamNameIgnoreCaseAndStatusNot(
+                tournament.getId(), request.teamName().trim(), "REJECTED")) {
+            throw new IllegalStateException("Tên đội '" + request.teamName().trim() + "' đã đăng ký giải đấu này.");
+        }
+
+        PaymentMethod method = request.paymentMethod() != null ? request.paymentMethod() : PaymentMethod.CASH;
+        if (method == PaymentMethod.VNPAY || method == PaymentMethod.MOMO) {
+            throw new IllegalStateException("Cổng thanh toán trực tuyến chưa được cấu hình. Vui lòng chọn tiền mặt hoặc chuyển khoản.");
+        }
+        double fee = tournament.getFee() != null ? tournament.getFee() : (request.fee() != null ? request.fee() : 0.0);
+
+        TournamentRegistration reg = new TournamentRegistration();
+        reg.setRegCode("TOUR-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase());
+        reg.setTournamentId(tournament.getId());
+        reg.setUserId(user.getId());
+        reg.setTeamName(request.teamName().trim());
+        reg.setCaptainName(request.captainName().trim());
+        reg.setPhone(request.phone().trim());
+        reg.setEmail(request.email() != null && !request.email().isBlank() ? request.email().trim() : user.getEmail());
+        reg.setCategory(request.category() != null && !request.category().isBlank() ? request.category().trim() : "Hạng mục chung");
+        reg.setPaymentMethod(method);
+        reg.setPaymentStatus(fee <= 0 ? PaymentStatus.SUCCESS : PaymentStatus.PENDING);
+        reg.setFee(fee);
+        reg.setNote(request.note() != null ? request.note().trim() : null);
+        reg.setStatus("PENDING");
+
+        TournamentRegistration saved = registrationRepository.save(reg);
+        notificationService.notifyUser(tournament.getOrganizerId(), "Đội mới đăng ký", request.teamName().trim() + " vừa đăng ký tham gia " + tournament.getName() + ".", "TOURNAMENT");
+        return TournamentRegistrationResponse.from(saved, tournament.getName());
+    }
+
+    public List<TournamentRegistrationResponse> getMyRegistrations(String userEmail) {
+        User user = userRepository.findByEmailIgnoreCase(userEmail.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông tin người dùng."));
+
+        Map<Long, String> tournamentNames = tournamentRepository.findAll().stream()
+                .collect(Collectors.toMap(Tournament::getId, Tournament::getName, (a, b) -> a));
+
+        return registrationRepository.findByUserIdOrderByCreatedAtDesc(user.getId())
+                .stream()
+                .map(r -> TournamentRegistrationResponse.from(r, tournamentNames.getOrDefault(r.getTournamentId(), "Giải đấu")))
+                .toList();
+    }
+
+    public List<TournamentRegistrationResponse> getRegistrationsByTournament(Long tournamentId, String requesterEmail) {
+        Tournament tournament = tournamentRepository.findById(tournamentId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy giải đấu với ID: " + tournamentId));
+        User requester = userRepository.findByEmailIgnoreCase(requesterEmail.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản."));
+        if (!tournament.getOrganizerId().equals(requester.getId()) && requester.getRole() != UserRole.ADMIN) {
+            throw new SecurityException("Bạn không có quyền xem danh sách đội đăng ký giải đấu này.");
+        }
+
+        return registrationRepository.findByTournamentIdOrderByCreatedAtDesc(tournamentId)
+                .stream()
+                .map(r -> TournamentRegistrationResponse.from(r, tournament.getName()))
+                .toList();
+    }
+
+    @Transactional
+    public TournamentRegistrationResponse updateRegistrationStatus(Long regId, String actorEmail, String status, String reason) {
+        User actor = userRepository.findByEmailIgnoreCase(actorEmail.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản."));
+
+        TournamentRegistration reg = registrationRepository.findById(regId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn đăng ký với ID: " + regId));
+
+        Tournament tournament = tournamentRepository.findById(reg.getTournamentId())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy giải đấu liên quan."));
+
+        if (!tournament.getOrganizerId().equals(actor.getId()) && actor.getRole() != UserRole.ADMIN) {
+            throw new SecurityException("Bạn không có quyền phê duyệt đội đăng ký giải đấu này.");
+        }
+
+        String normalizedStatus = status != null ? status.trim().toUpperCase() : "";
+        if (!List.of("APPROVED", "REJECTED", "PENDING").contains(normalizedStatus)) {
+            throw new IllegalArgumentException("Trạng thái duyệt đội không hợp lệ (APPROVED / REJECTED).");
+        }
+
+        reg.setStatus(normalizedStatus);
+        if ("REJECTED".equals(normalizedStatus)) {
+            reg.setRejectionReason(reason != null ? reason.trim() : "Không đạt điều kiện tham gia");
+        } else {
+            reg.setRejectionReason(null);
+        }
+
+        TournamentRegistration saved = registrationRepository.save(reg);
+        notificationService.notifyUser(reg.getUserId(), "Cập nhật đăng ký giải", "Đăng ký " + reg.getRegCode() + " của đội " + reg.getTeamName() + " đã được " + ("APPROVED".equals(normalizedStatus) ? "chấp nhận" : "cập nhật trạng thái: " + normalizedStatus) + ".", "TOURNAMENT");
+        return TournamentRegistrationResponse.from(saved, tournament.getName());
+    }
+
+    @Transactional
+    public TournamentRegistrationResponse updateRegistrationPaymentStatus(
+            Long registrationId, String actorEmail, PaymentStatus paymentStatus) {
+        User actor = userRepository.findByEmailIgnoreCase(actorEmail.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản."));
+        TournamentRegistration registration = registrationRepository.findById(registrationId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn đăng ký."));
+        Tournament tournament = tournamentRepository.findById(registration.getTournamentId())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy giải đấu liên quan."));
+        if (!tournament.getOrganizerId().equals(actor.getId()) && actor.getRole() != UserRole.ADMIN) {
+            throw new SecurityException("Bạn không có quyền cập nhật khoản thu của giải đấu này.");
+        }
+        if (!"APPROVED".equalsIgnoreCase(registration.getStatus())) {
+            throw new IllegalStateException("Chỉ xác nhận lệ phí cho đội đã được duyệt.");
+        }
+        if (paymentStatus != PaymentStatus.SUCCESS && paymentStatus != PaymentStatus.PENDING
+                && paymentStatus != PaymentStatus.FAILED) {
+            throw new IllegalArgumentException("Trạng thái thanh toán không hợp lệ.");
+        }
+        registration.setPaymentStatus(paymentStatus);
+        if (paymentStatus == PaymentStatus.SUCCESS) notificationService.notifyUser(registration.getUserId(), "Đã xác nhận lệ phí", "Khoản lệ phí của đội " + registration.getTeamName() + " tại " + tournament.getName() + " đã được xác nhận.", "PAYMENT");
+        return TournamentRegistrationResponse.from(
+                registrationRepository.save(registration), tournament.getName());
+    }
+
+    public List<StandingRowDTO> getStandings(Long tournamentId) {
+        Tournament tournament = tournamentRepository.findById(tournamentId)
+                .filter(found -> PUBLIC_STATUSES.contains(found.getStatus()))
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy giải đấu với ID: " + tournamentId));
+
+        Map<String, int[]> table = new LinkedHashMap<>();
+
+        // Thêm các đội đã được duyệt vào bảng xếp hạng với chỉ số 0
+        for (TournamentRegistration reg : registrationRepository.findByTournamentIdOrderByCreatedAtDesc(tournamentId)) {
+            if ("APPROVED".equalsIgnoreCase(reg.getStatus())) {
+                table.putIfAbsent(reg.getTeamName(), new int[7]);
+            }
+        }
+
+        // Tính điểm từ các trận đấu đã hoàn thành (COMPLETED)
+        for (MatchEntity match : matchRepository.findByTournamentIdOrderByMatchTimeAsc(tournamentId)) {
+            String t1 = match.getTeam1Name() != null ? match.getTeam1Name() : "Đội " + match.getTeam1Id();
+            String t2 = match.getTeam2Name() != null ? match.getTeam2Name() : "Đội " + match.getTeam2Id();
+            table.putIfAbsent(t1, new int[7]);
+            table.putIfAbsent(t2, new int[7]);
+
+            if ("COMPLETED".equalsIgnoreCase(match.getStatus())
+                    && match.getTeam1Score() != null
+                    && match.getTeam2Score() != null) {
+                int s1 = match.getTeam1Score();
+                int s2 = match.getTeam2Score();
+
+                int[] r1 = table.get(t1);
+                int[] r2 = table.get(t2);
+                r1[0]++; r2[0]++; // played
+                r1[4] += s1; r1[5] += s2; // GF, GA
+                r2[4] += s2; r2[5] += s1;
+
+                if (s1 > s2) {
+                    r1[1]++; r1[6] += 3;
+                    r2[3]++;
+                } else if (s1 < s2) {
+                    r2[1]++; r2[6] += 3;
+                    r1[3]++;
+                } else {
+                    r1[2]++; r1[6] += 1;
+                    r2[2]++; r2[6] += 1;
+                }
+            }
+        }
+
+        return table.entrySet().stream()
+                .map(e -> {
+                    int[] s = e.getValue();
+                    int gd = s[4] - s[5];
+                    return new StandingRowDTO(e.getKey(), s[0], s[1], s[2], s[3], s[4], s[5], gd, s[6]);
+                })
+                .sorted(Comparator.comparingInt(StandingRowDTO::points).reversed()
+                        .thenComparing(Comparator.comparingInt(StandingRowDTO::goalDifference).reversed())
+                        .thenComparing(Comparator.comparingInt(StandingRowDTO::goalsFor).reversed())
+                        .thenComparing(StandingRowDTO::teamName))
+                .toList();
+    }
+
+    private TournamentResponse toFullResponse(Tournament tournament, String creatorName) {
+        List<TournamentRegistration> regs = registrationRepository.findByTournamentIdOrderByCreatedAtDesc(tournament.getId());
+        List<TournamentResponse.RegisteredTeamSummary> summaries = regs.stream()
+                .filter(r -> !"REJECTED".equalsIgnoreCase(r.getStatus()))
+                .map(TournamentResponse.RegisteredTeamSummary::from)
+                .toList();
+        return TournamentResponse.from(tournament, creatorName, summaries.size(), summaries);
     }
 }

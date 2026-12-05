@@ -1,26 +1,116 @@
 package sportevent083.DANTsportevent083.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import sportevent083.DANTsportevent083.common.dto.ApiResponse;
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
+
+    private final TokenAuthenticationFilter tokenAuthenticationFilter;
+    private final ObjectMapper objectMapper;
+
+    public SecurityConfig(TokenAuthenticationFilter tokenAuthenticationFilter, ObjectMapper objectMapper) {
+        this.tokenAuthenticationFilter = tokenAuthenticationFilter;
+        this.objectMapper = objectMapper;
+    }
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> {})
-                .authorizeHttpRequests(auth -> auth
-                        .anyRequest().permitAll()
+                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((request, response, authException) -> {
+                            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                            response.setCharacterEncoding("UTF-8");
+                            ApiResponse<Void> body = ApiResponse.error(401, "Bạn cần đăng nhập để thực hiện chức năng này.");
+                            response.getWriter().write(objectMapper.writeValueAsString(body));
+                        })
+                        .accessDeniedHandler((request, response, accessDeniedException) -> {
+                            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                            response.setCharacterEncoding("UTF-8");
+                            ApiResponse<Void> body = ApiResponse.error(403, "Bạn không có quyền truy cập chức năng này.");
+                            response.getWriter().write(objectMapper.writeValueAsString(body));
+                        })
                 )
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers("/", "/error").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/index.html", "/favicon.ico", "/assets/**",
+                                "/login", "/register", "/profile", "/my-bookings",
+                                "/venues", "/venues/*",
+                                "/tournaments", "/tournaments/*",
+                                "/shop", "/news",
+                                "/owner/dashboard", "/organizer/dashboard",
+                                "/admin", "/admin/*"
+                        ).permitAll()
+                        .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers("/api/ai/chat", "/api/ai/consult", "/api/ai/status").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/sports/**",
+                                "/api/venues",
+                                "/api/venues/{id:\\d+}",
+                                "/api/reviews/venues/*",
+                                "/api/bookings/venue/*/booked-slots",
+                                "/api/tournaments",
+                                "/api/tournaments/{id:\\d+}",
+                                "/api/tournaments/{id:\\d+}/standings",
+                                "/api/matches/tournament/*",
+                                "/api/shop/products/**",
+                                "/api/news/**"
+                        ).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/tournaments/*/registrations")
+                        .hasAnyRole("ORGANIZER", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/matches")
+                        .hasAnyRole("ORGANIZER", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/teams")
+                        .hasRole("ADMIN")
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/sports/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/news/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/news/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/news/**").hasRole("ADMIN")
+                        .requestMatchers("/api/shop/owner/**").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/shop/products/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/shop/products/**", "/api/shop/orders/*/status").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/shop/products/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/shop/orders").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/venues/my-venues").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/venues").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/venues/**").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/venues/**").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/bookings/owner-bookings").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/bookings/*/status").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/bookings/*/status").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/tournaments/my-tournaments").hasAnyRole("ORGANIZER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/tournaments").hasAnyRole("ORGANIZER", "ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/tournaments/{id:\\d+}").hasAnyRole("ORGANIZER", "ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/tournaments/registrations/*/status").hasAnyRole("ORGANIZER", "ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/tournaments/registrations/*/status").hasAnyRole("ORGANIZER", "ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/tournaments/registrations/*/payment-status").hasAnyRole("ORGANIZER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/matches/**").hasAnyRole("ORGANIZER", "ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/matches/**").hasAnyRole("ORGANIZER", "ADMIN")
+                        .anyRequest().authenticated()
+                )
+                .addFilterBefore(tokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable);
 
