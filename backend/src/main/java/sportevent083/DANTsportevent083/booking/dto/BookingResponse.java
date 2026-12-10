@@ -35,8 +35,67 @@ public record BookingResponse(
         PaymentMethod paymentMethod,
         PaymentStatus paymentStatus,
         BookingStatus status,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        Double basePrice,
+        Integer priceAdjustPercent,
+        String priceRulesNote,
+        String voucherCode,
+        Double discountAmount,
+        Integer pointsEarned,
+        String seriesCode,
+        String cancelReason,
+        LocalDateTime cancellableUntil,
+        LocalDateTime checkedInAt,
+        Integer courtNo,
+        String courtName,
+        String venuePhone,
+        Double depositAmount,
+        Double paidAmount,
+        Double remainingAmount,
+        LocalDateTime holdUntil,
+        LocalDateTime transferClaimedAt,
+        LocalDateTime depositConfirmedAt,
+        Double refundAmount,
+        LocalDateTime refundedAt,
+        /** NONE, AWAITING_TRANSFER, TRANSFER_CLAIMED, DEPOSIT_PAID, PAID, REFUND_DUE, REFUNDED. */
+        String paymentStage,
+        /** Booked by the owner for a customer who phoned or came to the counter. */
+        boolean walkIn
 ) {
+    /** Where the money of a booking stands, in one word the pages can switch on. */
+    public static String paymentStage(Booking b) {
+        double paid = b.paidOrZero();
+        if (b.getStatus() == BookingStatus.CANCELLED) {
+            if (b.getRefundedAt() != null) return "REFUNDED";
+            if (b.getRefundAmount() != null && b.getRefundAmount() > 0) return "REFUND_DUE";
+            return "NONE";
+        }
+        if (b.getPaymentStatus() == PaymentStatus.SUCCESS) return "PAID";
+        if (b.depositOrZero() > 0 && paid + 0.5 < b.depositOrZero()) {
+            return b.getTransferClaimedAt() != null ? "TRANSFER_CLAIMED" : "AWAITING_TRANSFER";
+        }
+        if (paid > 0) return "DEPOSIT_PAID";
+        return "NONE";
+    }
+
+    /** Hours before start a customer can still cancel a confirmed booking (set from configuration). */
+    public static volatile int cancelBeforeHours = 3;
+    /** Minutes after booking in which the customer may cancel a mistaken booking whatever the start time. */
+    public static final int GRACE_MINUTES = 15;
+
+    /**
+     * Last moment the customer can cancel by themselves: a confirmed booking until N hours before start, but always
+     * within {@link #GRACE_MINUTES} after it was made (never after the start). Null when it cannot be cancelled.
+     */
+    public static LocalDateTime cancellableUntil(Booking b) {
+        LocalDateTime start = LocalDateTime.of(b.getBookingDate(), b.getStartTime());
+        if (b.getStatus() == BookingStatus.PENDING) return start;
+        if (b.getStatus() != BookingStatus.CONFIRMED) return null;
+        LocalDateTime until = start.minusHours(cancelBeforeHours);
+        if (b.getCreatedAt() != null && b.getCreatedAt().plusMinutes(GRACE_MINUTES).isAfter(until)) until = b.getCreatedAt().plusMinutes(GRACE_MINUTES);
+        return until.isAfter(start) ? start : until;
+    }
+
     public static BookingResponse from(Booking booking, String venueName) {
         return from(booking, venueName, null);
     }
@@ -46,6 +105,19 @@ public record BookingResponse(
     }
 
     public static BookingResponse from(Booking booking, String venueName, String venueAddress, Double courtPrice, List<OrderResponse> shopOrders) {
+        return from(booking, venueName, venueAddress, courtPrice, shopOrders, null, null);
+    }
+
+    /** Full view with the venue known: court name and the venue's contact phone included. */
+    public static BookingResponse from(Booking booking, sportevent083.DANTsportevent083.venue.entity.Venue venue,
+                                       String ownerPhone, Double courtPrice, List<OrderResponse> shopOrders) {
+        String phone = venue.getContactPhone() != null && !venue.getContactPhone().isBlank() ? venue.getContactPhone() : ownerPhone;
+        String court = venue.courtList().size() > 1 || booking.getCourtNo() != null ? venue.courtName(booking.getCourtNo()) : null;
+        return from(booking, venue.getName(), venue.getAddress(), courtPrice, shopOrders, court, phone);
+    }
+
+    public static BookingResponse from(Booking booking, String venueName, String venueAddress, Double courtPrice,
+                                       List<OrderResponse> shopOrders, String courtName, String venuePhone) {
         String slot = (booking.getTimeSlot() != null && !booking.getTimeSlot().isBlank())
                 ? booking.getTimeSlot()
                 : String.format("%s - %s", booking.getStartTime(), booking.getEndTime());
@@ -74,7 +146,30 @@ public record BookingResponse(
                 booking.getPaymentMethod(),
                 booking.getPaymentStatus(),
                 booking.getStatus(),
-                booking.getCreatedAt()
+                booking.getCreatedAt(),
+                booking.getBasePrice(),
+                booking.getPriceAdjustPercent(),
+                booking.getPriceRulesNote(),
+                booking.getVoucherCode(),
+                booking.getDiscountAmount() == null ? 0.0 : booking.getDiscountAmount(),
+                booking.getPointsEarned() == null ? 0 : booking.getPointsEarned(),
+                booking.getSeriesCode(),
+                booking.getCancelReason(),
+                cancellableUntil(booking),
+                booking.getCheckedInAt(),
+                booking.getCourtNo(),
+                courtName,
+                venuePhone,
+                booking.depositOrZero(),
+                booking.paidOrZero(),
+                booking.getPaymentStatus() == PaymentStatus.SUCCESS ? 0.0 : Math.max(0, booking.getTotalPrice() - booking.paidOrZero()),
+                booking.getHoldUntil(),
+                booking.getTransferClaimedAt(),
+                booking.getDepositConfirmedAt(),
+                booking.getRefundAmount(),
+                booking.getRefundedAt(),
+                paymentStage(booking),
+                booking.isWalkInBooking()
         );
     }
 }

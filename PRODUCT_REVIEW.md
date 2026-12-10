@@ -1,6 +1,6 @@
 # Rà soát sản phẩm SportEvent083
 
-Ngày rà soát: 04/12/2026
+Ngày rà soát: 10/12/2026 (cập nhật từ bản 04/12/2026)
 
 ## Đối chiếu sản phẩm
 
@@ -15,31 +15,38 @@ Ngày rà soát: 04/12/2026
 
 ## Những luồng đã nối
 
-- Đặt sân kiểm tra trạng thái sân, giờ hoạt động, giờ đã qua và lịch bị trùng; giá được tính từ thời lượng.
-- Có thể chọn món tại sân khi đặt. Món tạo đơn gắn với lịch, cộng vào hóa đơn, trừ kho; hủy lịch chờ sẽ hủy đơn món còn chờ và hoàn kho.
-- Chủ sân sửa danh sách khung giờ; giờ sai định dạng hoặc chồng lấn bị từ chối.
-- Tiền mặt/chuyển khoản được ghi nhận là đang chờ cho tới khi quầy xác nhận. Không giả lập trạng thái đã thu khi khách vừa chọn chuyển khoản.
-- Quầy báo món sẵn sàng để thông báo khách; khách xác nhận đã nhận để hoàn tất. Lịch sử hiển thị món, tiền và trạng thái.
-- Thông báo trong ứng dụng cho đặt sân, cửa hàng, duyệt sân/giải, đăng ký đội và xác nhận thanh toán.
-- Doanh thu trên trang quản trị chỉ cộng giao dịch đã thu; đơn món gắn với đặt sân không bị tính hai lần.
+- Đặt sân kiểm tra trạng thái sân, giờ hoạt động, giờ đã qua và lịch trùng theo từng sân con; giá tính theo khung giờ/cuối tuần ở máy chủ. Có đặt lặp hằng tuần.
+- Một địa điểm có nhiều sân con (Sân 1, Sân 2...). Chủ sân khóa từng sân con hoặc cả địa điểm để bảo trì.
+- **Bảng sân trực tiếp (trang Tổng quan chủ sân):** mỗi sân con hiện đang có khách, sắp vào (≤30 phút), trống, đang khóa hoặc đã hết ca; kèm tên khách, giờ còn lại, check-in, số tiền chưa thu và món cần mang tới.
+- **Món tại quầy mang tới sân:** khi khách gọi nước, đơn gắn với lịch đặt của khách (tự chọn lịch đang chơi/sắp chơi hôm nay hoặc khách chọn lịch khác, hay tự lấy tại quầy). Trang đơn hàng của chủ sân ghi rõ "Mang tới Sân X · khung giờ · tên khách" và ghi chú của khách.
+- Món chọn khi đặt sân được cộng vào hóa đơn, trừ kho, mang tới đúng sân con; hủy lịch chờ thì hủy món còn chờ và hoàn kho.
+- Tiền mặt/chuyển khoản (VietQR) ở trạng thái chờ cho tới khi quầy xác nhận; không giả lập đã thu.
+- Khách xem **lịch sử thanh toán** (đã thanh toán, chưa thanh toán, đã hoàn tiền) ở trang cá nhân.
+- Điểm thưởng đổi voucher, đánh giá sau khi chơi, sân yêu thích, khiếu nại, ghép trận/tìm người chơi.
+- Danh sách sân hiển thị dần 24 sân mỗi lần với nút "Xem thêm".
+- Thông báo trong ứng dụng; email xác nhận/đặt lại mật khẩu chạy khi cấu hình `MAIL_HOST`.
+- **Nhật ký lịch đặt:** mọi thay đổi (tạo, đổi trạng thái, thanh toán, tiền đã thu, giá cũ/mới, sân con, đổi lịch, ghi chú, check-in, báo chuyển khoản, hoàn tiền) được ghi tự động kèm người thực hiện; chủ sân xem trong chi tiết lịch. Bảng nhật ký chỉ thêm, không sửa/xóa qua ứng dụng.
+- **Phiếu kho:** chủ sân lập phiếu nhập, xuất, kiểm kê; bán hàng và hoàn kho do hủy đơn được ghi tự động. Trang Quầy hàng có lịch sử kho (thời gian, loại, số lượng, tồn sau, người thực hiện).
+- **VNPay:** đã viết đủ luồng (link thanh toán ký HMAC-SHA512, trang quay về, IPN, chống ghi nhận hai lần, kiểm tra số tiền). Chỉ bật khi cấu hình `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET`; khi bật, khách thấy nút "Thanh toán VNPay" ở lịch của mình.
+- **Thông báo trên thiết bị:** khách và chủ sân bấm "Bật thông báo trên thiết bị" ở chuông; thông báo mới hiện popup của hệ điều hành cả khi đang ở tab khác.
+- **Phân trang API:** `GET /api/venues?page=&size=` trả từng trang, tổng số trong header `X-Total-Count`.
+- Doanh thu chỉ cộng giao dịch đã thu; xuất CSV ở trang doanh thu chủ sân, quản trị và ban tổ chức.
 
 ## Khoảng trống còn lại cần cấu hình hoặc phát triển
 
-1. **Thanh toán điện tử thật:** hiện chưa tích hợp VNPAY/MoMo/cổng ngân hàng; chuyển khoản được quầy xác nhận thủ công. Cần tài khoản merchant, khóa bí mật, URL callback và môi trường đối soát trước khi bật.
-2. **Lịch nhiều sân vật lý:** hiện một bản ghi sân cung cấp khung giờ, chưa có thực thể từng mặt sân/court, lịch tuần, lịch bảo trì hoặc đặt lặp. Đây là giới hạn dữ liệu lớn nhất nếu một địa điểm có nhiều sân cùng loại.
-3. **Nhật ký giao dịch:** chưa có nhật ký bất biến ghi người đổi trạng thái, lý do, giá cũ/mới, hoàn tiền và lịch sử chỉnh sửa đặt sân.
-4. **Kho/POS:** tồn kho hiện chỉ là số lượng hiện tại; chưa có phiếu nhập/xuất, kiểm kê, mức tồn tối thiểu, hóa đơn quầy và khóa ca thu ngân.
-5. **Chăm sóc khách hàng:** chưa có đánh giá có kiểm duyệt, danh sách yêu thích đồng bộ tài khoản, hạng hội viên/gói giờ, mã giảm giá, chờ sân trống hoặc ghép người chơi.
-6. **Thông báo ngoài ứng dụng:** chuông hiện tải thông báo khi mở ứng dụng và làm mới định kỳ; chưa gửi email, SMS hay push notification.
-7. **Báo cáo vận hành:** chưa có lọc theo khoảng ngày, xuất CSV, tỷ lệ lấp sân, khoản chưa thu và báo cáo theo sân/quầy.
+1. **Khóa thật cho dịch vụ bên ngoài:** VNPay cần tài khoản merchant (`VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, đăng ký URL IPN `<backend>/api/payments/vnpay/ipn`); email cần SMTP (`MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD`).
+2. **MoMo:** chưa tích hợp (cần tài khoản đối tác MoMo).
+3. **SMS:** chưa có, cần nhà cung cấp SMS brandname và chi phí gửi tin.
+4. **Push khi đã đóng trình duyệt:** thông báo thiết bị hiện chạy khi trang còn mở (kể cả tab nền). Muốn nhận khi đã đóng hẳn cần service worker + Web Push (khóa VAPID).
+5. **Khóa ca thu ngân:** chưa có chốt ca, bàn giao tiền giữa các nhân viên quầy.
+6. **Trang danh sách sân:** API đã phân trang nhưng trang vẫn tải hết rồi hiển thị dần 24 sân, vì lọc theo ưu đãi, tiện ích và khoảng cách đang chạy trên trình duyệt.
 
 ## Thứ tự nên làm tiếp
 
-- **P0 — trước khi dùng dữ liệu thật:** chạy migration MySQL, bật backup, cấu hình cổng thanh toán hoặc xác nhận quy trình chuyển khoản thủ công, kiểm tra quyền và phục hồi giao dịch.
-- **P1 — vận hành sân:** bổ sung court riêng bên trong địa điểm, lịch ngày/tuần, khóa bảo trì, nhật ký sửa/hủy và báo cáo đối soát.
-- **P2 — giữ chân khách:** đánh giá sau khi chơi, mã khuyến mãi, hội viên/gói giờ, chờ sân và ghép người chơi.
-- **P3 — tiện ích:** POS/phiếu kho, xuất báo cáo, email/push và tích hợp lịch cá nhân.
+- **P0 — trước khi dùng dữ liệu thật:** chạy trên MySQL thật, bật backup, điền SMTP, đăng ký VNPay sandbox rồi production.
+- **P1 — vận hành:** khóa ca thu ngân, Web Push.
+- **P2 — mở rộng:** MoMo, SMS.
 
 ## Giới hạn kiểm tra
 
-Frontend build, backend package và khởi động thử với H2 đã thành công. Chưa chạy luồng giao dịch end-to-end trên MySQL thật, chưa cấu hình merchant thanh toán, SMS/email/push hay thiết bị quầy.
+Frontend build; 11/11 kiểm thử backend (H2) đạt, trong đó có kiểm thử VNPay với khóa thử (ký URL, chặn chữ ký giả, ghi nhận đúng một lần), nhật ký lịch đặt, phiếu kho và phân trang. Chưa chạy với cổng VNPay thật, MySQL thật, SMTP hay SMS.

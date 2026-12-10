@@ -39,9 +39,31 @@ public record VenueCreateRequest(
         String imageUrl,
 
         @Size(max = 500)
-        String slots
+        String slots,
+
+        @Size(max = 500)
+        String amenities,
+
+        @Size(max = 80)
+        String courtType,
+
+        @Size(max = 80)
+        String surface,
+
+        @Size(max = 500)
+        String cancellationPolicy,
+
+        /** Court names, comma or line separated ("Sân 1, Sân 2"); empty = one court. */
+        @Size(max = 500)
+        String courtNames,
+
+        @Size(max = 20)
+        String contactPhone,
+
+        @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(100)
+        Integer depositPercent
 ) {
     public VenueCreateRequest(String name, String address, String description, Double pricePerHour) {
-        this(name, address, description, pricePerHour, null, null, null, null, null, null, null);
+        this(name, address, description, pricePerHour, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

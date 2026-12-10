@@ -56,8 +56,19 @@ public class User {
     @Column(name = "business_address", length = 255)
     private String businessAddress;
 
-    @Column(name = "tax_code", length = 30)
-    private String taxCode;
+    /* Bank account the owner receives deposits on; shown to a customer only inside that customer's own booking. */
+    @Column(name = "bank_bin", length = 10)
+    private String bankBin;
+
+    @Column(name = "bank_account_no", length = 30)
+    private String bankAccountNo;
+
+    @Column(name = "bank_account_name", length = 100)
+    private String bankAccountName;
+
+    /** Google account id ("sub") once the user has signed in with Google. */
+    @Column(name = "google_id", length = 64)
+    private String googleId;
 
     @Column(name = "owner_verification_note", length = 500)
     private String ownerVerificationNote;

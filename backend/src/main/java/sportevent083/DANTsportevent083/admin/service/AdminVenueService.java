@@ -35,10 +35,6 @@ public class AdminVenueService {
         this.notificationService = notificationService;
     }
 
-    public List<VenueResponse> getPendingVenues() {
-        return mapWithOwners(venueRepository.findByStatus(VenueStatus.PENDING));
-    }
-
     public List<VenueResponse> getAllVenues() {
         return mapWithOwners(venueRepository.findAll());
     }
@@ -91,6 +87,32 @@ public class AdminVenueService {
                         + (reason != null && !reason.isBlank() ? " | Lý do: " + reason.trim() : "")
         ));
 
+        return VenueResponse.from(saved);
+    }
+
+    /**
+     * Take an approved venue off the public listing for breaking the rules. Bookings already made are kept;
+     * the owner fixes the listing and resubmits it for review.
+     */
+    @Transactional
+    public VenueResponse hideVenue(Long venueId, String reason) {
+        Venue venue = venueRepository.findById(venueId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy cơ sở sân với ID: " + venueId));
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("Vui lòng ghi lý do tạm ẩn sân.");
+        }
+        if (venue.getStatus() != VenueStatus.APPROVED) {
+            throw new IllegalStateException("Chỉ tạm ẩn được sân đang hiển thị công khai.");
+        }
+        String why = reason.trim().length() > 200 ? reason.trim().substring(0, 200) : reason.trim();
+        venue.setStatus(VenueStatus.REJECTED);
+        venue.setRejectionReason("Tạm ẩn do vi phạm: " + why);
+        Venue saved = venueRepository.save(venue);
+        notificationService.notifyUser(venue.getOwnerId(), "Sân bị tạm ẩn",
+                "Sân " + venue.getName() + " tạm ẩn khỏi trang đặt sân: " + why
+                        + ". Các lịch đã đặt vẫn giữ nguyên; hãy chỉnh sửa và gửi lại để được duyệt.", "VENUE");
+        adminLogRepository.save(new AdminLog(0L, "VENUE_HIDDEN",
+                "Tạm ẩn sân '" + venue.getName() + "' (ID " + venueId + ") | Lý do: " + why));
         return VenueResponse.from(saved);
     }
 

@@ -13,14 +13,13 @@ public class AdminUserResponseDTO {
     private UserStatus status;
     private String businessName;
     private String businessAddress;
-    private String taxCode;
     private OwnerVerificationStatus ownerVerificationStatus;
     private String ownerVerificationNote;
 
     public AdminUserResponseDTO() {}
 
     public AdminUserResponseDTO(Long id, String email, String fullName, String phone, UserRole role, UserStatus status,
-                                String businessName, String businessAddress, String taxCode,
+                                String businessName, String businessAddress,
                                 OwnerVerificationStatus ownerVerificationStatus, String ownerVerificationNote) {
         this.id = id;
         this.email = email;
@@ -30,7 +29,6 @@ public class AdminUserResponseDTO {
         this.status = status;
         this.businessName = businessName;
         this.businessAddress = businessAddress;
-        this.taxCode = taxCode;
         this.ownerVerificationStatus = ownerVerificationStatus;
         this.ownerVerificationNote = ownerVerificationNote;
     }
@@ -59,9 +57,6 @@ public class AdminUserResponseDTO {
 
     public String getBusinessAddress() { return businessAddress; }
     public void setBusinessAddress(String businessAddress) { this.businessAddress = businessAddress; }
-
-    public String getTaxCode() { return taxCode; }
-    public void setTaxCode(String taxCode) { this.taxCode = taxCode; }
 
     public OwnerVerificationStatus getOwnerVerificationStatus() { return ownerVerificationStatus; }
     public void setOwnerVerificationStatus(OwnerVerificationStatus ownerVerificationStatus) { this.ownerVerificationStatus = ownerVerificationStatus; }

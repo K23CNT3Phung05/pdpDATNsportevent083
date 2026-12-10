@@ -40,6 +40,10 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -56,7 +60,7 @@
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
             <version>2.3.232</version>
-            <scope>runtime</scope>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
@@ -88,7 +92,20 @@
                 <filtering>false</filtering>
             </resource>
         </resources>
+        <!-- Kiểm thử dùng H2 tạm trong bộ nhớ (backend/src/test/resources), không đụng tới MySQL. -->
+        <testResources>
+            <testResource><directory>backend/src/test/resources</directory></testResource>
+        </testResources>
         <plugins>
+            <plugin>
+                <!-- Let Mockito's inline mock maker attach in-process (JDK 21) instead of spawning a second JVM,
+                     and cap the test JVM heap so the suite starts on machines with little free memory. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>-Xmx448m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Djdk.attach.allowAttachSelf=true -XX:+EnableDynamicAgentLoading</argLine>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>

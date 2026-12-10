@@ -33,18 +33,6 @@ public class AiController {
         ));
     }
 
-    @PostMapping("/consult")
-    public ResponseEntity<ApiResponse<AiConsultationResponse>> consult(
-            Authentication authentication,
-            @Valid @RequestBody AiConsultationRequest request) {
-        String email = (authentication != null && authentication.isAuthenticated() && !"anonymousUser".equals(authentication.getName()))
-                ? authentication.getName() : null;
-        AiConsultationResponse response = geminiAiService.consult(request, email);
-        return ResponseEntity.ok(ApiResponse.success(
-                "GEMINI".equals(response.provider()) ? "Gemini đã trả lời" : "Trợ lý dự phòng đã trả lời",
-                response));
-    }
-
     @PostMapping("/chat")
     public ResponseEntity<ApiResponse<AiConsultationResponse>> chat(
             Authentication authentication,

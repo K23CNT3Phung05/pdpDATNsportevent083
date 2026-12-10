@@ -36,8 +36,41 @@ public class VenueReviewService {
         Venue venue = venueRepository.findById(venueId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy sân."));
         return reviewRepository.findByVenueIdOrderByCreatedAtDesc(venueId).stream()
+                .filter(review -> !Boolean.TRUE.equals(review.getHidden()))
                 .map(review -> VenueReviewResponse.from(review, venue.getName(), displayName(review.getUserId())))
                 .toList();
+    }
+
+    /** Admin moderation list: every review, newest first, hidden ones included. */
+    public List<VenueReviewResponse> getAllForAdmin() {
+        java.util.Map<Long, String> names = new java.util.HashMap<>();
+        return reviewRepository.findAllByOrderByCreatedAtDesc().stream()
+                .map(review -> VenueReviewResponse.from(review,
+                        names.computeIfAbsent(review.getVenueId(), id -> venueRepository.findById(id).map(Venue::getName).orElse("Sân đã lưu trữ")),
+                        displayName(review.getUserId())))
+                .toList();
+    }
+
+    /** Hide (with a reason sent to the reviewer) or restore a review, then refresh the venue's rating. */
+    @Transactional
+    public VenueReviewResponse setHidden(Long reviewId, boolean hidden, String reason) {
+        VenueReview review = reviewRepository.findById(reviewId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đánh giá."));
+        String why = clean(reason);
+        if (hidden && why == null) throw new IllegalArgumentException("Vui lòng ghi lý do ẩn đánh giá.");
+        review.setHidden(hidden);
+        review.setHiddenReason(hidden ? (why.length() > 255 ? why.substring(0, 255) : why) : null);
+        VenueReview saved = reviewRepository.save(review);
+        Venue venue = venueRepository.findById(review.getVenueId()).orElse(null);
+        if (venue != null) refreshRating(venue);
+        return VenueReviewResponse.from(saved, venue == null ? "Sân đã lưu trữ" : venue.getName(), displayName(review.getUserId()));
+    }
+
+    private void refreshRating(Venue venue) {
+        Double average = reviewRepository.averageRatingByVenueId(venue.getId());
+        venue.setRating(average == null ? 0.0 : Math.round(average * 100.0) / 100.0);
+        venue.setReviewCount(Math.toIntExact(reviewRepository.countByVenueId(venue.getId())));
+        venueRepository.save(venue);
     }
 
     public List<VenueReviewResponse> getMyReviews(String email) {
@@ -75,13 +108,45 @@ public class VenueReviewService {
         review.setRating(request.rating());
         review.setComment(clean(request.comment()));
         VenueReview saved = reviewRepository.save(review);
-
-        Double average = reviewRepository.averageRatingByVenueId(venueId);
-        venue.setRating(average == null ? 0.0 : Math.round(average * 100.0) / 100.0);
-        venue.setReviewCount(Math.toIntExact(reviewRepository.countByVenueId(venueId)));
-        venueRepository.save(venue);
+        refreshRating(venue);
         return VenueReviewResponse.from(saved, venue.getName(), displayName(user.getId()));
     }
+
+    /** Reviews on the signed-in owner's courts only, hidden ones included so the owner knows why. */
+    public List<VenueReviewResponse> getOwnerReviews(String email) {
+        User owner = findUser(email);
+        java.util.Map<Long, String> mine = new java.util.HashMap<>();
+        venueRepository.findByOwnerId(owner.getId()).forEach(v -> mine.put(v.getId(), v.getName()));
+        return reviewRepository.findAllByOrderByCreatedAtDesc().stream()
+                .filter(r -> mine.containsKey(r.getVenueId()))
+                .map(r -> VenueReviewResponse.from(r, mine.get(r.getVenueId()), displayName(r.getUserId())))
+                .toList();
+    }
+
+    /** The owner answers a review on one of their own courts; the reviewer is notified. */
+    @Transactional
+    public VenueReviewResponse reply(Long reviewId, String email, String text) {
+        User owner = findUser(email);
+        VenueReview review = reviewRepository.findById(reviewId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đánh giá."));
+        Venue venue = venueRepository.findById(review.getVenueId())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy sân."));
+        if (!owner.getId().equals(venue.getOwnerId())) {
+            throw new SecurityException("Bạn chỉ phản hồi được đánh giá trên sân của mình.");
+        }
+        String answer = clean(text);
+        review.setOwnerReply(answer);
+        review.setOwnerRepliedAt(answer == null ? null : java.time.LocalDateTime.now());
+        VenueReview saved = reviewRepository.save(review);
+        if (answer != null && notifications != null) {
+            notifications.notifyUser(review.getUserId(), "Chủ sân đã phản hồi đánh giá",
+                    venue.getName() + ": " + (answer.length() > 120 ? answer.substring(0, 120) + "…" : answer), "REVIEW");
+        }
+        return VenueReviewResponse.from(saved, venue.getName(), displayName(review.getUserId()));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private sportevent083.DANTsportevent083.notification.service.NotificationService notifications;
 
     private User findUser(String email) {
         return userRepository.findByEmailIgnoreCase(email.trim())

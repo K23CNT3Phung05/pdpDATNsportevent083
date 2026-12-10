@@ -22,7 +22,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
@@ -45,8 +44,8 @@ public class VenueService {
     }
 
     public List<VenueResponse> getApprovedVenues(String sport, String keyword, String province) {
-        Map<Long, String> ownerNames = userRepository.findAll().stream()
-                .collect(Collectors.toMap(User::getId, User::getFullName, (a, b) -> a));
+        Map<Long, User> owners = userRepository.findAll().stream()
+                .collect(Collectors.toMap(User::getId, u -> u, (a, b) -> a));
 
         String cleanSport = normalize(sport);
         String cleanKeyword = normalize(keyword);
@@ -67,7 +66,7 @@ public class VenueService {
                 .filter(v -> cleanProvince.isEmpty()
                         || normalize(v.getProvinceName()).contains(cleanProvince)
                         || normalize(v.getAddress()).contains(cleanProvince))
-                .map(v -> VenueResponse.from(v, ownerNames.get(v.getOwnerId())))
+                .map(v -> VenueResponse.from(v, owners.get(v.getOwnerId())))
                 .collect(Collectors.toList());
     }
 
@@ -83,10 +82,57 @@ public class VenueService {
                 || venue.getLatitude() == null || venue.getLongitude() == null) {
             throw new IllegalArgumentException("Cơ sở sân chưa xác minh giá, giờ hoạt động hoặc tọa độ.");
         }
-        String ownerName = userRepository.findById(venue.getOwnerId())
-                .map(User::getFullName)
-                .orElse(null);
-        return VenueResponse.from(venue, ownerName);
+        return VenueResponse.from(venue, userRepository.findById(venue.getOwnerId()).orElse(null));
+    }
+
+    /**
+     * Court names from the owner's form: "Sân 1, Sân 2" or one per line. Empty means a single court.
+     * Names are trimmed, deduplicated and kept short; commas cannot appear inside a name.
+     */
+    static String cleanCourts(String raw) {
+        // Stored explicitly even for one court: a null court list marks venues created before courts existed.
+        if (raw == null || raw.isBlank()) return "Sân 1";
+        List<String> names = java.util.Arrays.stream(raw.split("[,\\n]"))
+                .map(s -> s.trim().replaceAll("\\s+", " ")).filter(s -> !s.isEmpty())
+                .map(s -> s.length() > 30 ? s.substring(0, 30) : s).distinct().toList();
+        if (names.size() > Venue.MAX_COURTS) throw new IllegalArgumentException("Một cơ sở tối đa " + Venue.MAX_COURTS + " sân con.");
+        if (names.size() <= 1) return names.isEmpty() ? "Sân 1" : names.get(0);
+        return String.join(",", names);
+    }
+
+    private static String cleanPhone(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String p = raw.replaceAll("[\\s.()-]", "");
+        if (!p.matches("\\+?\\d{8,15}")) throw new IllegalArgumentException("Số điện thoại liên hệ không hợp lệ.");
+        return p;
+    }
+
+    /** A deposit needs somewhere to receive it: the owner's bank account must be set first. */
+    private static int checkDeposit(Integer percent, User owner) {
+        int p = percent == null ? 0 : Math.max(0, Math.min(100, percent));
+        if (p > 0 && !sportevent083.DANTsportevent083.payment.service.VietQr.hasBankAccount(owner)) {
+            throw new IllegalArgumentException("Hãy khai báo tài khoản ngân hàng nhận tiền trong Hồ sơ kinh doanh trước khi bật đặt cọc.");
+        }
+        if (p > 0 && p < 10) throw new IllegalArgumentException("Tiền cọc tối thiểu 10% giá sân (hoặc 0% để thu tại sân).");
+        return p;
+    }
+
+    /** Removing courts is refused while one of them still has an upcoming booking. */
+    private void checkCourtsKeepBookings(Venue venue, String nextCourts) {
+        Venue probe = new Venue();
+        probe.setCourtNames(nextCourts);
+        int nextCount = probe.courtList().size();
+        if (nextCount >= venue.courtList().size()) return;
+        bookingRepository.findByVenueId(venue.getId()).stream()
+                .filter(b -> !b.getBookingDate().isBefore(java.time.LocalDate.now()))
+                .filter(b -> b.getStatus() != sportevent083.DANTsportevent083.booking.entity.BookingStatus.CANCELLED
+                        && b.getStatus() != sportevent083.DANTsportevent083.booking.entity.BookingStatus.COMPLETED)
+                .filter(b -> b.getCourtNo() != null && b.getCourtNo() > nextCount)
+                .findFirst()
+                .ifPresent(b -> {
+                    throw new IllegalStateException(venue.courtName(b.getCourtNo()) + " còn lịch " + b.getBookingCode() + " ngày "
+                            + b.getBookingDate() + ". Hãy hủy hoặc chuyển lịch trước khi bớt sân.");
+                });
     }
 
     @Transactional
@@ -109,18 +155,54 @@ public class VenueService {
                 : inferSportKey(sportName));
         venue.setProvinceName(request.provinceName() != null && !request.provinceName().isBlank()
                 ? request.provinceName().trim() : inferProvince(request.address()));
+        requireLocation(request.latitude(), request.longitude());
         venue.setLatitude(request.latitude());
         venue.setLongitude(request.longitude());
         venue.setImageUrl(request.imageUrl() != null && !request.imageUrl().isBlank()
                 ? request.imageUrl().trim() : null);
         venue.setSlots(request.slots() != null && !request.slots().isBlank()
                 ? normalizeSlots(request.slots()) : Venue.DEFAULT_SLOTS);
+        venue.setAmenities(cleanList(request.amenities()));
+        venue.setCourtType(blankToNull(request.courtType()));
+        venue.setSurface(blankToNull(request.surface()));
+        venue.setCancellationPolicy(blankToNull(request.cancellationPolicy()));
+        venue.setCourtNames(cleanCourts(request.courtNames()));
+        venue.setContactPhone(cleanPhone(request.contactPhone()));
+        venue.setDepositPercent(checkDeposit(request.depositPercent(), owner));
 
         venue.setOwnerId(owner.getId());
-        venue.setStatus(VenueStatus.PENDING);
+        // Owners are vetted once when an admin approves their partner request, so their venues go live
+        // right away. Admins can still hide a venue that breaks the rules (AdminVenueService).
+        venue.setStatus(VenueStatus.APPROVED);
 
         Venue savedVenue = venueRepository.save(venue);
-        return VenueResponse.from(savedVenue, owner.getFullName());
+        return VenueResponse.from(savedVenue, owner);
+    }
+
+    /**
+     * A venue is listed only with a map position (customers search by distance and get directions), so the pin is
+     * required and must fall inside Vietnam's mainland bounding box.
+     */
+    private static void requireLocation(Double lat, Double lng) {
+        if (lat == null || lng == null) {
+            throw new IllegalArgumentException("Vui lòng ghim vị trí sân trên bản đồ để khách tìm đường.");
+        }
+        if (lat < 8.0 || lat > 23.5 || lng < 102.0 || lng > 110.0) {
+            throw new IllegalArgumentException("Vị trí đã ghim nằm ngoài Việt Nam. Vui lòng ghim lại đúng vị trí sân.");
+        }
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /** "Bãi xe, Wifi ,, Phòng tắm" → "Bãi xe,Wifi,Phòng tắm" (deduplicated, at most 12 items). */
+    private static String cleanList(String value) {
+        if (value == null || value.isBlank()) return null;
+        String joined = java.util.Arrays.stream(value.split("[,\\n]"))
+                .map(String::trim).filter(s -> !s.isEmpty()).distinct().limit(12)
+                .collect(java.util.stream.Collectors.joining(","));
+        return joined.isEmpty() ? null : joined;
     }
 
     @Transactional
@@ -138,14 +220,8 @@ public class VenueService {
         String nextName = request.name().trim();
         String nextAddress = request.address().trim();
         String nextSlots = request.slots() != null ? normalizeSlots(request.slots()) : venue.getSlots();
-        boolean listingDetailsChanged = !Objects.equals(venue.getName(), nextName)
-                || !Objects.equals(venue.getAddress(), nextAddress)
-                || !Objects.equals(venue.getPricePerHour(), request.pricePerHour())
-                || !Objects.equals(venue.getSlots(), nextSlots)
-                || (request.latitude() != null && !Objects.equals(venue.getLatitude(), request.latitude()))
-                || (request.longitude() != null && !Objects.equals(venue.getLongitude(), request.longitude()));
-        boolean requiresReview = venue.getStatus() == VenueStatus.REJECTED
-                || (venue.getStatus() == VenueStatus.APPROVED && listingDetailsChanged);
+        // A venue an admin hid (REJECTED) goes back to review after the owner fixes it; normal edits stay live.
+        boolean requiresReview = venue.getStatus() == VenueStatus.REJECTED && owner.getRole() != UserRole.ADMIN;
 
         venue.setName(nextName);
         venue.setActive(true);
@@ -162,10 +238,25 @@ public class VenueService {
         if (request.provinceName() != null && !request.provinceName().isBlank()) {
             venue.setProvinceName(request.provinceName().trim());
         }
+        requireLocation(request.latitude() != null ? request.latitude() : venue.getLatitude(),
+                request.longitude() != null ? request.longitude() : venue.getLongitude());
         if (request.latitude() != null) venue.setLatitude(request.latitude());
         if (request.longitude() != null) venue.setLongitude(request.longitude());
         if (request.imageUrl() != null) venue.setImageUrl(request.imageUrl().isBlank() ? null : request.imageUrl().trim());
         if (request.slots() != null) venue.setSlots(nextSlots);
+        if (request.amenities() != null) venue.setAmenities(cleanList(request.amenities()));
+        if (request.courtType() != null) venue.setCourtType(blankToNull(request.courtType()));
+        if (request.surface() != null) venue.setSurface(blankToNull(request.surface()));
+        if (request.cancellationPolicy() != null) venue.setCancellationPolicy(blankToNull(request.cancellationPolicy()));
+        if (request.courtNames() != null) {
+            String nextCourts = cleanCourts(request.courtNames());
+            checkCourtsKeepBookings(venue, nextCourts);
+            venue.setCourtNames(nextCourts);
+        }
+        if (request.contactPhone() != null) venue.setContactPhone(cleanPhone(request.contactPhone()));
+        // The deposit is checked against the venue owner's bank account, also when an admin edits the venue.
+        User venueOwner = venue.getOwnerId().equals(owner.getId()) ? owner : userRepository.findById(venue.getOwnerId()).orElse(null);
+        if (request.depositPercent() != null) venue.setDepositPercent(checkDeposit(request.depositPercent(), venueOwner));
 
         if (requiresReview) {
             venue.setStatus(VenueStatus.PENDING);
@@ -173,7 +264,7 @@ public class VenueService {
         }
 
         Venue updatedVenue = venueRepository.save(venue);
-        return VenueResponse.from(updatedVenue, owner.getFullName());
+        return VenueResponse.from(updatedVenue, venueOwner);
     }
 
     @Transactional
@@ -207,7 +298,7 @@ public class VenueService {
 
         return venueRepository.findByOwnerId(owner.getId())
                 .stream()
-                .map(v -> VenueResponse.from(v, owner.getFullName()))
+                .map(v -> VenueResponse.from(v, owner))
                 .collect(Collectors.toList());
     }
 

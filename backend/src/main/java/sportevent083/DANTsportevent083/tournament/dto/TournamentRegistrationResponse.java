@@ -23,7 +23,10 @@ public record TournamentRegistrationResponse(
         String note,
         String status,
         String rejectionReason,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        Integer memberCount,
+        String members,
+        LocalDateTime paidAt
 ) {
     public static TournamentRegistrationResponse from(TournamentRegistration reg, String tournamentName) {
         return new TournamentRegistrationResponse(
@@ -43,7 +46,10 @@ public record TournamentRegistrationResponse(
                 reg.getNote(),
                 reg.getStatus(),
                 reg.getRejectionReason(),
-                reg.getCreatedAt()
+                reg.getCreatedAt(),
+                reg.getMemberCount() == null ? 1 : reg.getMemberCount(),
+                reg.getMembers(),
+                reg.getPaidAt()
         );
     }
 }

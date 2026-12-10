@@ -34,13 +34,33 @@ public record VenueResponse(
         boolean active,
         String rejectionReason,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        List<String> amenities,
+        String courtType,
+        String surface,
+        String cancellationPolicy,
+        List<String> courts,
+        String contactPhone,
+        /** Percent of the court price transferred upfront; 0 when the venue takes payment at the counter. */
+        int depositPercent,
+        /** The owner has a bank account set up, so customers can pay by VietQR transfer. */
+        boolean acceptsTransfer
 ) {
     public static VenueResponse from(Venue venue) {
-        return from(venue, null);
+        return from(venue, (String) null);
     }
 
     public static VenueResponse from(Venue venue, String ownerName) {
+        return from(venue, ownerName, null, false);
+    }
+
+    /** With the owner known: the contact phone falls back to the owner's, and transfer depends on the owner's bank account. */
+    public static VenueResponse from(Venue venue, sportevent083.DANTsportevent083.user.entity.User owner) {
+        return from(venue, owner == null ? null : owner.getFullName(), owner == null ? null : owner.getPhone(),
+                sportevent083.DANTsportevent083.payment.service.VietQr.hasBankAccount(owner));
+    }
+
+    public static VenueResponse from(Venue venue, String ownerName, String ownerPhone, boolean acceptsTransfer) {
         String rawSlots = venue.getSlots() != null ? venue.getSlots() : "";
         List<String> slotList = Arrays.stream(rawSlots.split(","))
                 .map(String::trim)
@@ -74,7 +94,16 @@ public record VenueResponse(
                 venue.isActive(),
                 venue.getRejectionReason(),
                 venue.getCreatedAt(),
-                venue.getUpdatedAt()
+                venue.getUpdatedAt(),
+                venue.getAmenities() == null ? List.of() : Arrays.stream(venue.getAmenities().split(","))
+                        .map(String::trim).filter(s -> !s.isEmpty()).toList(),
+                venue.getCourtType(),
+                venue.getSurface(),
+                venue.getCancellationPolicy(),
+                venue.courtList(),
+                venue.getContactPhone() != null && !venue.getContactPhone().isBlank() ? venue.getContactPhone() : ownerPhone,
+                acceptsTransfer ? venue.depositPercentOrZero() : 0,
+                acceptsTransfer
         );
     }
 }

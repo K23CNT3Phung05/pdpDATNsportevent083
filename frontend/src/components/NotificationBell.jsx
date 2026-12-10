@@ -1,34 +1,163 @@
-import { useEffect, useState } from 'react';
-import { Bell, Check } from 'lucide-react';
-import { API_BASE_URL } from '../services/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Bell, BellOff, BellRing, CalendarCheck, Check, CheckCheck, CreditCard, ShieldAlert, ShoppingBag, Trash2, Trophy, Users } from 'lucide-react';
+import { http } from '../services/http';
+import { useAuth } from '../context/AuthContext';
+import { timeAgo, useDismiss, useToast } from './ui';
+
+const TYPE_ICONS = [
+  [/PICKUP/i, Users],
+  [/BOOK|SLOT|VENUE/i, CalendarCheck],
+  [/TOURN|TEAM|MATCH|REGIS/i, Trophy],
+  [/ORDER|SHOP|PRODUCT/i, ShoppingBag],
+  [/PAY/i, CreditCard],
+  [/SECUR|ACCOUNT/i, ShieldAlert],
+];
+const iconFor = (type = '') => (TYPE_ICONS.find(([re]) => re.test(type)) || [null, Bell])[1];
+/** Where a notification leads, so "Xem" opens the page that needs action. */
+function linkFor(type = '', role = '') {
+  const owner = role === 'OWNER';
+  if (/PICKUP/i.test(type)) return '/ghep-keo?tab=mine';
+  if (/COMPLAINT/i.test(type)) return role === 'ADMIN' ? '/admin/complaints' : owner ? '/owner/feedback' : role === 'ORGANIZER' ? '/organizer/dashboard' : '/profile';
+  if (/BOOK|PAY/i.test(type)) return owner ? '/owner/bookings' : '/my-bookings';
+  if (/ORDER|SHOP/i.test(type)) return owner ? '/owner/orders' : '/profile';
+  if (/RENTAL/i.test(type)) return owner ? '/owner/rentals' : role === 'ORGANIZER' ? '/organizer/dashboard' : null;
+  if (/TOURN|TEAM|MATCH|REGIS/i.test(type)) return role === 'ORGANIZER' ? '/organizer/dashboard' : '/tournaments';
+  if (/VENUE|REVIEW/i.test(type)) return owner ? '/owner/venues' : null;
+  return null;
+}
 
 export default function NotificationBell() {
+  const { isAuthenticated, role } = useAuth();
+  const navigate = useNavigate();
+  const toast = useToast();
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
-  const token = localStorage.getItem('token');
-  const refresh = async () => {
-    if (!token) return;
+  const [loading, setLoading] = useState(false);
+  const ref = useDismiss(open, setOpen);
+  const supported = typeof window !== 'undefined' && 'Notification' in window;
+  const [permission, setPermission] = useState(supported ? Notification.permission : 'denied');
+  const seen = useRef(null); // ids already shown, so only new ones pop up on the device
+
+  const refresh = useCallback(async () => {
+    if (!isAuthenticated) return;
     try {
-      const response = await fetch(`${API_BASE_URL}/notifications`, { headers: { Authorization: `Bearer ${token}` } });
-      if (response.ok) setItems(await response.json());
-    } catch { /* notification refresh is best effort */ }
-  };
+      const list = await http.get('/notifications');
+      const next = Array.isArray(list) ? list : [];
+      if (seen.current && supported && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
+        next.filter((n) => !n.read && !seen.current.has(n.id)).slice(0, 3).forEach((n) => {
+          try {
+            const pop = new Notification(n.title || 'SportEvent', { body: n.message || '', tag: `se-${n.id}` });
+            pop.onclick = () => { window.focus(); const to = linkFor(n.type, role); if (to) navigate(to); pop.close(); };
+          } catch { /* some browsers only allow notifications from a service worker */ }
+        });
+      }
+      seen.current = new Set(next.map((n) => n.id));
+      setItems(next);
+    } catch { /* refresh is best effort */ }
+  }, [isAuthenticated, supported, role, navigate]);
+
   useEffect(() => {
+    if (!isAuthenticated) { setItems([]); seen.current = null; return undefined; }
     refresh();
-    const timer = window.setInterval(refresh, 30000);
+    // With device notifications on, keep checking in a background tab so new ones can pop up.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' || (supported && Notification.permission === 'granted')) refresh();
+    }, 30000);
     return () => window.clearInterval(timer);
-  }, [token]);
-  const markRead = async (id) => {
-    await fetch(`${API_BASE_URL}/notifications/${id}/read`, { method: 'PUT', headers: { Authorization: `Bearer ${token}` } });
-    setItems((list) => list.map((item) => item.id === id ? { ...item, read: true } : item));
+  }, [isAuthenticated, refresh, supported]);
+
+  const enableDevice = async () => {
+    if (!supported) return;
+    const result = await Notification.requestPermission();
+    setPermission(result);
+    if (result === 'granted') toast.success('Đã bật thông báo trên thiết bị', 'Thông báo mới sẽ hiện cả khi bạn đang ở tab khác.');
+    else toast.error('Chưa bật được thông báo', 'Trình duyệt đang chặn: bấm biểu tượng ổ khóa cạnh địa chỉ trang → Thông báo → Cho phép.');
   };
-  if (!token) return null;
+
+  useEffect(() => { if (open) { setLoading(true); refresh().finally(() => setLoading(false)); } }, [open, refresh]);
+
+  const markRead = async (id) => {
+    setItems((list) => list.map((item) => (item.id === id ? { ...item, read: true } : item)));
+    try { await http.put(`/notifications/${id}/read`); } catch (error) { toast.error('Không cập nhật được thông báo', error.message); refresh(); }
+  };
+
+  const markAll = async () => {
+    setItems((list) => list.map((item) => ({ ...item, read: true })));
+    try { await http.put('/notifications/read-all'); } catch (error) { toast.error('Không cập nhật được thông báo', error.message); refresh(); }
+  };
+
+  const remove = async (id) => {
+    setItems((list) => list.filter((item) => item.id !== id));
+    try { await http.delete(`/notifications/${id}`); } catch (error) { toast.error('Không xóa được thông báo', error.message); refresh(); }
+  };
+
+  if (!isAuthenticated) return null;
   const unread = items.filter((item) => !item.read).length;
-  return <div className="relative">
-    <button type="button" onClick={() => setOpen((value) => !value)} aria-label={`Thông báo${unread ? `, ${unread} chưa đọc` : ''}`} className="relative grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"><Bell size={18}/>{unread > 0 && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-rose-600 px-1 text-center text-[10px] font-black text-white">{unread}</span>}</button>
-    {open && <section className="absolute right-0 top-12 z-50 w-[min(90vw,360px)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
-      <header className="flex items-center justify-between border-b px-4 py-3"><strong className="text-sm">Thông báo</strong><button className="text-xs font-bold text-teal-700" onClick={refresh}>Làm mới</button></header>
-      <div className="max-h-96 overflow-y-auto">{items.length === 0 ? <p className="p-5 text-sm text-slate-500">Chưa có thông báo mới.</p> : items.map((item) => <article key={item.id} className={`border-b px-4 py-3 ${item.read ? '' : 'bg-teal-50/70'}`}><div className="flex items-start justify-between gap-2"><div><p className="text-sm font-bold text-slate-900">{item.title}</p><p className="mt-1 text-xs leading-5 text-slate-600">{item.message}</p><time className="mt-1 block text-[10px] text-slate-400">{new Date(item.createdAt).toLocaleString('vi-VN')}</time></div>{!item.read && <button aria-label="Đánh dấu đã đọc" onClick={() => markRead(item.id)} className="rounded-lg p-1.5 text-teal-700 hover:bg-white"><Check size={16}/></button>}</div></article>)}</div>
-    </section>}
-  </div>;
+
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button
+        type="button"
+        className={`icon-btn${unread ? ' has-unread' : ''}`}
+        onClick={() => setOpen((value) => !value)}
+        aria-label={`Thông báo${unread ? `, ${unread} chưa đọc` : ''}`}
+        aria-expanded={open}
+      >
+        <Bell size={19} />
+        {unread > 0 && <span className="count">{unread > 99 ? '99+' : unread}</span>}
+      </button>
+
+      {open && (
+        <section className="menu notif-panel" aria-label="Danh sách thông báo">
+          <header className="notif-head">
+            <div>
+              <strong style={{ fontSize: 15 }}>Thông báo</strong>
+              <div className="muted" style={{ fontSize: 12 }}>{unread ? `${unread} chưa đọc` : 'Bạn đã xem hết'}</div>
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={markAll} disabled={!unread}>
+              <CheckCheck size={15} /> Đọc tất cả
+            </button>
+          </header>
+          {supported && permission !== 'granted' && (
+            <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--line)' }}>
+              <button type="button" className="btn btn-ghost btn-sm" style={{ width: '100%' }} onClick={enableDevice}>
+                <BellRing size={15} /> Bật thông báo trên thiết bị
+              </button>
+            </div>
+          )}
+          <div className="notif-list">
+            {loading && items.length === 0 ? (
+              <div style={{ padding: 24, display: 'grid', placeItems: 'center' }}><span className="spinner" /></div>
+            ) : items.length === 0 ? (
+              <div className="empty" style={{ padding: '36px 20px' }}>
+                <span className="empty-icon"><BellOff size={26} /></span>
+                <h3>Chưa có thông báo</h3>
+                <p>Cập nhật về lịch đặt sân, giải đấu và đơn hàng sẽ hiện ở đây.</p>
+              </div>
+            ) : items.map((item) => {
+              const Icon = iconFor(item.type);
+              return (
+                <article key={item.id} className={`notif-item${item.read ? '' : ' is-unread'}`}>
+                  <span className="notif-icon"><Icon size={17} /></span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p style={{ fontSize: 14, fontWeight: item.read ? 600 : 700 }}>{item.title}</p>
+                    <p className="muted" style={{ marginTop: 2, fontSize: 13, lineHeight: 1.5 }}>{item.message}</p>
+                    <time className="muted" style={{ display: 'block', marginTop: 4, fontSize: 11.5 }} dateTime={item.createdAt}>{timeAgo(item.createdAt)}
+                      {linkFor(item.type, role) && <> · <button type="button" className="chatw-link" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', fontSize: 12 }}
+                        onClick={() => { if (!item.read) markRead(item.id); setOpen(false); navigate(linkFor(item.type, role)); }}>Xem</button></>}
+                    </time>
+                  </div>
+                  <div className="notif-actions">
+                    {!item.read && <button type="button" className="btn btn-ghost btn-icon btn-sm" style={{ width: 32, minHeight: 32 }} aria-label="Đánh dấu đã đọc" onClick={() => markRead(item.id)}><Check size={15} /></button>}
+                    <button type="button" className="btn btn-ghost btn-icon btn-sm" style={{ width: 32, minHeight: 32 }} aria-label="Xóa thông báo" onClick={() => remove(item.id)}><Trash2 size={15} /></button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+    </div>
+  );
 }

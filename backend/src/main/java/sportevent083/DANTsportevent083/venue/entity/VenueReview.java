@@ -32,6 +32,20 @@ public class VenueReview {
     @Column(length = 1000)
     private String comment;
 
+    /** Hidden by an admin for breaking the content rules; not shown publicly nor counted in the rating. */
+    @Column(columnDefinition = "boolean default false")
+    private Boolean hidden = false;
+
+    @Column(name = "hidden_reason", length = 255)
+    private String hiddenReason;
+
+    /** The court owner's public answer to this review. */
+    @Column(name = "owner_reply", length = 1000)
+    private String ownerReply;
+
+    @Column(name = "owner_replied_at")
+    private LocalDateTime ownerRepliedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

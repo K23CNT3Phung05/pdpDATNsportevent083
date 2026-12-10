@@ -49,6 +49,20 @@ public class TournamentController {
         return ResponseEntity.ok(tournamentService.updateTournament(id, email, request));
     }
 
+    public record AwardsRequest(String champion, String runnerUp, String thirdPlace, String topScorer,
+                                String bestPlayer, String note, Boolean complete) { }
+
+    @PutMapping("/{id}/awards")
+    public ResponseEntity<TournamentResponse> saveAwards(
+            Authentication authentication,
+            @PathVariable Long id,
+            @RequestBody AwardsRequest request) {
+        String email = requireAuthenticatedUser(authentication);
+        var awards = new TournamentResponse.Awards(request.champion(), request.runnerUp(), request.thirdPlace(),
+                request.topScorer(), request.bestPlayer(), request.note());
+        return ResponseEntity.ok(tournamentService.saveAwards(id, email, awards, !Boolean.FALSE.equals(request.complete())));
+    }
+
     @GetMapping("/my-tournaments")
     public ResponseEntity<List<TournamentResponse>> getMyTournaments(Authentication authentication) {
         String email = requireAuthenticatedUser(authentication);

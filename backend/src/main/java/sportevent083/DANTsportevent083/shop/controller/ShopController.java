@@ -67,6 +67,20 @@ public class ShopController {
         return ResponseEntity.ok(shopService.updateOwnerProduct(requireAuthenticatedUser(authentication), id, request));
     }
 
+    /** Stock slip: {"type":"IN|OUT|ADJUST","quantity":10,"note":"..."}. */
+    @PostMapping("/owner/products/{id}/stock")
+    public ResponseEntity<ProductResponse> addStockSlip(Authentication authentication, @PathVariable Long id,
+                                                        @RequestBody ShopService.StockSlipRequest request) {
+        return ResponseEntity.ok(shopService.addStockSlip(requireAuthenticatedUser(authentication), id, request));
+    }
+
+    /** Stock slip lines, newest first; ?productId= narrows to one product. */
+    @GetMapping("/owner/stock-movements")
+    public ResponseEntity<List<ShopService.StockLine>> getStockLines(Authentication authentication,
+                                                                     @RequestParam(required = false) Long productId) {
+        return ResponseEntity.ok(shopService.getStockLines(requireAuthenticatedUser(authentication), productId));
+    }
+
     @DeleteMapping("/owner/products/{id}")
     public ResponseEntity<Map<String, String>> deleteOwnerProduct(Authentication authentication, @PathVariable Long id) {
         shopService.deleteOwnerProduct(requireAuthenticatedUser(authentication), id);

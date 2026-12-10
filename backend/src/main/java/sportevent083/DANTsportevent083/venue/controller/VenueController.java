@@ -28,8 +28,20 @@ public class VenueController {
     public ResponseEntity<List<VenueResponse>> getApprovedVenues(
             @RequestParam(required = false) String sport,
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) String province) {
-        return ResponseEntity.ok(venueService.getApprovedVenues(sport, keyword, province));
+            @RequestParam(required = false) String province,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        List<VenueResponse> all = venueService.getApprovedVenues(sport, keyword, province);
+        if (page == null && size == null) return ResponseEntity.ok(all);
+        // Paged: same array body, one page of it; the full count travels in X-Total-Count.
+        int s = size == null ? 24 : Math.max(1, Math.min(size, 100));
+        int p = page == null ? 0 : Math.max(0, page);
+        int from = (int) Math.min((long) p * s, all.size());
+        int to = Math.min(from + s, all.size());
+        return ResponseEntity.ok()
+                .header("X-Total-Count", String.valueOf(all.size()))
+                .header("Access-Control-Expose-Headers", "X-Total-Count")
+                .body(all.subList(from, to));
     }
 
     @GetMapping("/{id}")

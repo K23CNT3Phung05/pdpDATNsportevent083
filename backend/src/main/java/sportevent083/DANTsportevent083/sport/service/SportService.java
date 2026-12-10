@@ -7,6 +7,9 @@ import sportevent083.DANTsportevent083.sport.dto.SportResponse;
 import sportevent083.DANTsportevent083.sport.entity.Sport;
 import sportevent083.DANTsportevent083.sport.repository.SportRepository;
 
+import sportevent083.DANTsportevent083.sport.SportKeys;
+
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -21,6 +24,8 @@ public class SportService {
 
     public List<SportResponse> getAllSports() {
         return sportRepository.findAll().stream()
+                .sorted(Comparator.comparing((Sport s) -> s.getSortOrder() == null ? Integer.MAX_VALUE : s.getSortOrder())
+                        .thenComparing(Sport::getName, String.CASE_INSENSITIVE_ORDER))
                 .map(SportResponse::from)
                 .collect(Collectors.toList());
     }
@@ -34,6 +39,8 @@ public class SportService {
         Sport sport = new Sport();
         sport.setName(request.name().trim());
         sport.setDescription(request.description() != null ? request.description().trim() : null);
+        sport.setSlug(SportKeys.of(sport.getName()));
+        sport.setSortOrder((int) sportRepository.count() + 1);
 
         Sport saved = sportRepository.save(sport);
         return SportResponse.from(saved);
@@ -48,6 +55,7 @@ public class SportService {
             throw new IllegalArgumentException("Môn thể thao này đã tồn tại.");
         }
         sport.setName(newName);
+        sport.setSlug(SportKeys.of(newName));
         sport.setDescription(request.description() != null ? request.description().trim() : null);
         return SportResponse.from(sportRepository.save(sport));
     }

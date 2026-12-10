@@ -60,3 +60,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Uploaded images (runtime data)
+uploads/

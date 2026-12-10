@@ -1,632 +1,276 @@
-import React, { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { API_BASE_URL as API } from "../../services/api";
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import {
+  ArrowLeft, Award, CalendarDays, CheckCircle2, ClipboardList, Flag, Gift, Medal, MapPin, Minus, Plus, ScrollText, Trophy, UserRound, Users, Wallet,
+} from 'lucide-react';
+import { Alert, Button, EmptyState, Field, Modal, PageLoader, Reveal, formatHourDate, formatVnd, useToast } from '../../components/ui';
+import ComplaintDialog from '../../components/ComplaintDialog';
+import { useAuth } from '../../context/AuthContext';
+import { http } from '../../services/http';
+import { sportImage } from '../../utils/sportImages';
 
-
-const TOURNAMENT_STATUS = {
-  OPEN: "Đang mở đăng ký",
-  UPCOMING: "Sắp diễn ra",
-  ONGOING: "Đang diễn ra",
-  COMPLETED: "Đã kết thúc",
-  CANCELLED: "Đã hủy",
+const asList = (v) => (Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : []);
+const TOUR_BADGE = {
+  OPEN: ['Đang mở đăng ký', 'badge-ok'], APPROVED: ['Sắp mở đăng ký', 'badge-info'], UPCOMING: ['Đã chốt danh sách', 'badge-info'],
+  ONGOING: ['Đang thi đấu', 'badge-warn'], COMPLETED: ['Đã kết thúc', ''],
 };
+const REG_BADGE = { PENDING: ['Chờ ban tổ chức duyệt', 'badge-warn'], APPROVED: ['Đã được duyệt', 'badge-ok'], REJECTED: ['Bị từ chối', 'badge-danger'] };
+const FALLBACK = 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=1400&q=70';
+const fmtDate = (d) => new Date(d).toLocaleDateString('vi-VN');
+const fmtTime = (v) => formatHourDate(v, { weekday: true });
 
-const PAYMENT_METHODS = {
-  CASH: "Thanh toán trực tiếp tại BTC",
-  BANK_TRANSFER: "Chuyển khoản ngân hàng",
-};
-
-function formatMoney(value) {
-  return Number(value || 0).toLocaleString("vi-VN") + "đ";
-}
-
-function getToken() {
-  return localStorage.getItem("token");
-}
-
-function getUser() {
-  try {
-    return JSON.parse(localStorage.getItem("user") || "null");
-  } catch {
-    return null;
-  }
-}
-
-async function apiRequest(url, options = {}) {
-  const token = getToken();
-
-  const response = await fetch(`${API}${url}`, {
-    ...options,
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  });
-
-  const contentType = response.headers.get("content-type") || "";
-  const data = contentType.includes("application/json")
-    ? await response.json()
-    : null;
-
-  if (!response.ok) {
-    throw new Error(
-      data?.message || data?.error || `Yêu cầu thất bại (${response.status})`
-    );
-  }
-
-  return data;
-}
-
+/** Public tournament page: details, teams, fixtures, standings and online team registration. */
 export default function TournamentDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-
-  const [tournament, setTournament] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  // Trạng thái modal/form đăng ký giải đấu ngay trong trang chi tiết
-  const [isRegistering, setIsRegistering] = useState(false);
-  const [regForm, setRegForm] = useState({
-    teamName: "",
-    captainName: "",
-    phone: "",
-    email: "",
-    category: "",
-    paymentMethod: "CASH",
-    note: "",
-  });
-  const [regLoading, setRegLoading] = useState(false);
-  const [regError, setRegError] = useState("");
-  const [successResult, setSuccessResult] = useState(null);
-
+  const { pathname } = useLocation();
+  const toast = useToast();
+  const { user, isAuthenticated } = useAuth();
+  const [tour, setTour] = useState(undefined);
   const [matches, setMatches] = useState([]);
   const [standings, setStandings] = useState([]);
+  const [mine, setMine] = useState([]);
+  const [tab, setTab] = useState('overview');
+  const [form, setForm] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(null);
+  const [report, setReport] = useState(null);
 
-  const user = getUser();
-  const isLoggedIn = Boolean(getToken() && user);
+  const load = async () => {
+    const t = await http.get(`/tournaments/${id}`, { auth: false }).catch(() => null);
+    setTour(t?.data ?? t ?? null);
+    const [m, s] = await Promise.all([
+      http.get(`/matches/tournament/${id}`, { auth: false }).catch(() => []),
+      http.get(`/tournaments/${id}/standings`, { auth: false }).catch(() => []),
+    ]);
+    setMatches(asList(m));
+    setStandings(asList(s));
+    if (isAuthenticated) http.get('/tournaments/my-registrations').then((r) => setMine(asList(r).filter((x) => String(x.tournamentId) === String(id)))).catch(() => {});
+  };
+  useEffect(() => { load(); }, [id, isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 1. Lấy thông tin chi tiết giải đấu từ Backend theo ID
-  useEffect(() => {
-    let active = true;
+  const teams = useMemo(() => asList(tour?.registeredTeamsList), [tour]);
+  const approvedTeams = teams.filter((t) => t.status === 'APPROVED');
+  const rounds = useMemo(() => {
+    const map = new Map();
+    matches.forEach((m) => { const k = m.roundName || 'Khác'; if (!map.has(k)) map.set(k, []); map.get(k).push(m); });
+    return [...map.entries()];
+  }, [matches]);
 
-    async function fetchTournamentDetail() {
-      try {
-        setLoading(true);
-        setError("");
-
-        // Gọi API: GET /api/tournaments/{id}
-        const data = await apiRequest(`/tournaments/${id}`);
-        if (active) {
-          setTournament(data || null);
-        }
-
-        const [matchesRes, standingsRes] = await Promise.allSettled([
-          apiRequest(`/matches/tournament/${id}`),
-          apiRequest(`/tournaments/${id}/standings`),
-        ]);
-        if (active && matchesRes.status === "fulfilled" && Array.isArray(matchesRes.value)) {
-          setMatches(matchesRes.value);
-        }
-        if (active && standingsRes.status === "fulfilled" && Array.isArray(standingsRes.value)) {
-          setStandings(standingsRes.value);
-        }
-      } catch (err) {
-        console.warn("Không tải được giải đấu:", err.message);
-        if (active) {
-          setTournament(null);
-          setError(err.message || "Không tải được dữ liệu giải đấu.");
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-
-    fetchTournamentDetail();
-
-    return () => {
-      active = false;
-    };
-  }, [id]);
-
-  // 2. Xử lý mở form đăng ký
-  function handleOpenRegister() {
-    if (!isLoggedIn) {
-      alert("Vui lòng đăng nhập tài khoản để tham gia đăng ký giải đấu!");
-      navigate("/login", { state: { from: `/tournaments/${id}` } });
-      return;
-    }
-
-    if (tournament?.status && tournament.status !== "OPEN") {
-      alert("Giải đấu hiện không mở đăng ký.");
-      return;
-    }
-
-    let cats = [];
-    if (Array.isArray(tournament?.categories)) {
-      cats = tournament.categories;
-    } else if (typeof tournament?.categories === "string") {
-      cats = tournament.categories.split(",").map(c => c.trim());
-    } else {
-      cats = ["Hạng mục chung"];
-    }
-
-    setRegForm({
-      teamName: "",
-      captainName: user?.fullName || user?.name || "",
-      phone: user?.phone || "",
-      email: user?.email || "",
-      category: cats[0] || "Hạng mục chung",
-      paymentMethod: "CASH",
-      note: "",
-    });
-    setRegError("");
-    setIsRegistering(true);
+  if (tour === undefined) return <PageLoader />;
+  if (!tour) {
+    return <section className="container page"><div className="card card-pad"><EmptyState icon={Trophy} title="Không tìm thấy giải đấu" action={<Link className="btn btn-primary" to="/tournaments">Xem các giải khác</Link>}>Giải có thể đã bị ẩn hoặc đường dẫn không đúng.</EmptyState></div></section>;
   }
 
-  // 3. Gửi thông tin đăng ký lên Backend
-  async function handleSubmitRegistration(e) {
+  const [label, tone] = TOUR_BADGE[tour.status] || [tour.status, ''];
+  const cats = asList(tour.categories).length ? asList(tour.categories) : ['Hạng mục chung'];
+  const fee = Number(tour.fee || tour.entryFee || 0);
+  const taken = Number(tour.currentTeams || 0);
+  const left = Math.max(0, tour.maxTeams - taken);
+  const isOrganizer = user && (Number(user.id || user.userId) === Number(tour.organizerId));
+  const activeMine = mine.find((r) => r.status !== 'REJECTED');
+  const canRegister = tour.status === 'OPEN' && left > 0 && !activeMine && !isOrganizer && new Date(tour.startDate) > new Date();
+
+  const openForm = () => {
+    if (!isAuthenticated) { navigate('/login', { state: { from: pathname } }); return; }
+    setError('');
+    setForm({ teamName: '', captainName: user?.fullName || '', phone: user?.phone || '', email: user?.email || '', category: cats[0], memberCount: 7, members: '', paymentMethod: 'BANK_TRANSFER', note: '' });
+    if (!user?.phone) {
+      http.get('/user/me').then((me) => {
+        const p = me?.data ?? me;
+        if (p?.phone) setForm((f) => (f && !f.phone ? { ...f, phone: p.phone } : f));
+      }).catch(() => {});
+    }
+  };
+  const listed = form ? form.members.split('\n').filter((l) => l.trim()).length : 0;
+
+  const submit = async (e) => {
     e.preventDefault();
-
-    if (!regForm.teamName.trim() || !regForm.captainName.trim() || !regForm.phone.trim()) {
-      setRegError("Vui lòng điền đầy đủ Tên đội, Trưởng đoàn và Số điện thoại.");
-      return;
-    }
-
+    if (!/^0\d{9,10}$/.test(form.phone.replace(/\s/g, ''))) { setError('Số điện thoại chưa đúng định dạng (10–11 số, bắt đầu bằng 0).'); return; }
+    setBusy(true); setError('');
     try {
-      setRegLoading(true);
-      setRegError("");
+      const res = await http.post('/tournaments/register', { ...form, tournamentId: tour.id, phone: form.phone.replace(/\s/g, ''), memberCount: Math.max(Number(form.memberCount) || 1, listed) });
+      setDone(res?.data ?? res);
+      setForm(null);
+      toast.success('Đã gửi đăng ký', 'Ban tổ chức sẽ duyệt và thông báo cho bạn.');
+      load();
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
+  };
 
-      const payload = {
-        tournamentId: tournament.id || id,
-        teamName: regForm.teamName.trim(),
-        captainName: regForm.captainName.trim(),
-        phone: regForm.phone.trim(),
-        email: regForm.email.trim(),
-        category: regForm.category,
-        paymentMethod: regForm.paymentMethod,
-        note: regForm.note.trim(),
-        fee: tournament.fee || tournament.entryFee || 0,
-      };
-
-      const result = await apiRequest("/tournaments/register", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-
-      setSuccessResult(result);
-      setIsRegistering(false);
-      // Cập nhật lại danh sách đội đăng ký mới nhất
-      try {
-        const updated = await apiRequest(`/tournaments/${id}`);
-        if (updated) setTournament(updated);
-      } catch {
-        // ignore refresh error
-      }
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    } catch (err) {
-      setRegError(err.message || "Đăng ký thất bại. Vui lòng thử lại.");
-    } finally {
-      setRegLoading(false);
-    }
-  }
-
-  if (loading) {
-    return (
-      <div className="se-detail-page">
-        <div className="se-container"><p className="se-muted">Đang tải thông tin chi tiết giải đấu...</p></div>
-      </div>
-    );
-  }
-
-  if (!tournament) {
-    return <div className="se-detail-page"><div className="se-container rounded-2xl border border-slate-200 bg-white p-8 text-center"><h1 className="text-xl font-black text-slate-900">Không tìm thấy dữ liệu giải đấu</h1><p className="mt-2 text-sm text-slate-600">{error || "Giải này chưa được Ban Tổ Chức đăng lên hệ thống."}</p><Link to="/tournaments" className="mt-5 inline-flex rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white">Quay lại danh sách giải</Link></div></div>;
-  }
+  const TABS = [['overview', 'Tổng quan', ScrollText], ['teams', `Đội tham gia (${teams.length})`, Users], ['matches', `Lịch thi đấu (${matches.length})`, CalendarDays], ['standings', 'Bảng xếp hạng', Trophy]];
 
   return (
-    <div className="se-detail-page">
-      <style>{`
-        .se-detail-page {
-          --primary: #0d9488;
-          --primary-dark: #0f766e;
-          --bg: #f8fafc;
-          --text: #0f172a;
-          --muted: #64748b;
-          --border: #e2e8f0;
-          min-height: 100vh;
-          background: var(--bg);
-          color: var(--text);
-          font-family: var(--se-font);
-          padding: 40px 20px;
-        }
+    <section className="container page">
+      <Link to="/tournaments" className="btn btn-ghost btn-sm" style={{ marginBottom: 12 }}><ArrowLeft size={15} /> Tất cả giải đấu</Link>
+      <Reveal className="vd-hero">
+        <img src={tour.imageUrl || tour.image || sportImage(tour.sport, 1400)} alt="" onError={(e) => { e.currentTarget.src = FALLBACK; }} />
+        <div className="vd-hero-info">
+          <div className="row" style={{ '--row-gap': '8px', flexWrap: 'wrap' }}><span className="badge">{tour.sport}</span><span className={`badge ${tone}`} style={{ background: undefined }}>{label}</span></div>
+          <h1 className="h1">{tour.name}</h1>
+          <p style={{ opacity: .9, fontSize: 14.5 }}><CalendarDays size={15} style={{ verticalAlign: -2 }} /> {fmtDate(tour.startDate)} – {fmtDate(tour.endDate)}{tour.location ? <> · <MapPin size={15} style={{ verticalAlign: -2 }} /> {tour.location}</> : null}</p>
+        </div>
+      </Reveal>
 
-        .se-container {
-          max-width: 1000px;
-          margin: auto;
-        }
+      <div className="vd-layout">
+        <div className="stack" style={{ '--stack-gap': '16px' }}>
+          <div className="segmented" role="tablist" style={{ display: 'flex', overflowX: 'auto', maxWidth: '100%' }}>
+            {TABS.map(([v, l, Icon]) => <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => setTab(v)} style={{ whiteSpace: 'nowrap' }}><Icon size={14} style={{ display: 'inline', verticalAlign: -2 }} /> {l}</button>)}
+          </div>
 
-        .se-eyebrow {
-          color: var(--primary);
-          font-weight: 800;
-          font-size: 13px;
-          letter-spacing: 1px;
-          text-transform: uppercase;
-        }
-
-        .se-card-detail {
-          background: white;
-          border: 1px solid var(--border);
-          border-radius: 18px;
-          overflow: hidden;
-          box-shadow: 0 4px 20px rgba(15, 23, 42, .05);
-          margin-top: 16px;
-        }
-
-        .se-banner {
-          width: 100%;
-          height: 320px;
-          object-fit: cover;
-          background: #e2e8f0;
-        }
-
-        .se-content {
-          padding: 32px;
-        }
-
-        .se-status-badge {
-          display: inline-block;
-          font-size: 12px;
-          font-weight: 700;
-          padding: 4px 12px;
-          border-radius: 20px;
-          margin-bottom: 12px;
-          background: #dcfce7;
-          color: #166534;
-        }
-
-        .se-grid-info {
-          display: grid;
-          grid-template-columns: 2fr 1fr;
-          gap: 32px;
-          margin-top: 24px;
-        }
-
-        .se-box {
-          background: #f8fafc;
-          border: 1px solid var(--border);
-          border-radius: 12px;
-          padding: 20px;
-          margin-bottom: 20px;
-        }
-
-        .se-box h3 { margin-top: 0; font-size: 16px; color: var(--text); }
-
-        .se-btn {
-          border: none;
-          border-radius: 10px;
-          padding: 14px 24px;
-          font-weight: 700;
-          font-size: 15px;
-          cursor: pointer;
-          transition: .2s;
-        }
-
-        .se-btn-primary { background: var(--primary); color: white; width: 100%; }
-        .se-btn-primary:hover { background: var(--primary-dark); }
-        .se-btn-secondary { background: #e2e8f0; color: var(--text); }
-
-        .se-input, .se-select {
-          width: 100%;
-          box-sizing: border-box;
-          padding: 12px 16px;
-          border: 1px solid var(--border);
-          border-radius: 10px;
-          font-size: 14px;
-          background: white;
-          outline: none;
-          margin-top: 6px;
-        }
-
-        .se-ticket {
-          background: #f8fafc;
-          border: 1px dashed var(--border);
-          border-radius: 12px;
-          padding: 20px;
-          margin: 20px 0;
-          text-align: left;
-        }
-
-        .se-ticket-row {
-          display: flex;
-          justify-content: space-between;
-          margin-bottom: 10px;
-          font-size: 14px;
-        }
-
-        @media (max-width: 768px) {
-          .se-grid-info { grid-template-columns: 1fr; }
-          .se-banner { height: 200px; }
-          .se-content { padding: 20px; }
-        }
-      `}</style>
-
-      <div className="se-container">
-        <Link to="/tournaments" className="se-muted" style={{ textDecoration: "none", fontWeight: 600 }}>
-          ← Quay lại danh sách giải đấu
-        </Link>
-
-        {/* THÔNG BÁO ĐĂNG KÝ THÀNH CÔNG */}
-        {successResult ? (
-          <div className="se-card-detail" style={{ padding: 40, textAlign: "center" }}>
-            <div style={{ fontSize: 48, color: "var(--primary)" }}>✓</div>
-            <h2>Đăng ký giải đấu thành công!</h2>
-            <p className="se-muted">Đơn của bạn đã được chuyển đến Ban Tổ Chức.</p>
-
-            <div className="se-ticket">
-              <div className="se-ticket-row">
-                <strong>Mã đăng ký:</strong>
-                <span style={{ color: "var(--primary)", fontWeight: 700 }}>{successResult.regCode}</span>
+          {tab === 'overview' && (
+            <div className="stack" style={{ '--stack-gap': '14px' }}>
+              {tour.awards && (
+                <div className="card card-pad stack" style={{ '--stack-gap': '14px' }}>
+                  <h2 className="h3"><Trophy size={18} style={{ display: 'inline', verticalAlign: -3 }} /> Kết quả chung cuộc</h2>
+                  <div className="podium">
+                    <div className="podium-step is-2"><Medal size={26} color="#94a3b8" /><small>Á quân</small><strong>{tour.awards.runnerUp || '—'}</strong></div>
+                    <div className="podium-step is-1"><Trophy size={32} color="#d4a017" /><small>Vô địch</small><strong style={{ fontSize: 17 }}>{tour.awards.champion}</strong></div>
+                    <div className="podium-step is-3"><Medal size={26} color="#c2773a" /><small>Hạng ba</small><strong>{tour.awards.thirdPlace || '—'}</strong></div>
+                  </div>
+                  {(tour.awards.topScorer || tour.awards.bestPlayer) && (
+                    <div className="row" style={{ '--row-gap': '10px', flexWrap: 'wrap' }}>
+                      {tour.awards.topScorer && <span className="badge badge-ok badge-wrap"><Award size={13} /> Vua phá lưới: {tour.awards.topScorer}</span>}
+                      {tour.awards.bestPlayer && <span className="badge badge-info badge-wrap"><Award size={13} /> Cầu thủ xuất sắc: {tour.awards.bestPlayer}</span>}
+                    </div>
+                  )}
+                  {tour.awards.note && <p className="muted" style={{ fontSize: 14 }}>{tour.awards.note}</p>}
+                </div>
+              )}
+              <div className="card card-pad stack" style={{ '--stack-gap': '10px' }}>
+                <h2 className="h3">Giới thiệu</h2>
+                <p style={{ color: 'var(--ink-2)', lineHeight: 1.7, whiteSpace: 'pre-line' }}>{tour.description || 'Ban tổ chức chưa thêm mô tả.'}</p>
+                <div className="row" style={{ '--row-gap': '6px', flexWrap: 'wrap' }}>{cats.map((c) => <span key={c} className="badge badge-info">{c}</span>)}</div>
               </div>
-              <div className="se-ticket-row">
-                <strong>Giải đấu:</strong>
-                <span>{tournament?.name || tournament?.title}</span>
+              {tour.rules && <div className="card card-pad stack" style={{ '--stack-gap': '8px' }}><h2 className="h3"><ClipboardList size={18} style={{ display: 'inline', verticalAlign: -3 }} /> Điều lệ</h2><p style={{ color: 'var(--ink-2)', lineHeight: 1.7, whiteSpace: 'pre-line' }}>{tour.rules}</p></div>}
+              {tour.prizes && <div className="card card-pad stack" style={{ '--stack-gap': '8px' }}><h2 className="h3"><Gift size={18} style={{ display: 'inline', verticalAlign: -3 }} /> Giải thưởng</h2><p style={{ color: 'var(--ink-2)', lineHeight: 1.7, whiteSpace: 'pre-line' }}>{tour.prizes}</p></div>}
+            </div>
+          )}
+
+          {tab === 'teams' && (
+            <div className="card" style={{ overflow: 'hidden' }}>
+              {teams.length === 0 ? <div className="card-pad"><EmptyState icon={Users} title="Chưa có đội đăng ký">Hãy là đội đầu tiên ghi danh!</EmptyState></div> : teams.map((t, i) => (
+                <div key={t.id} className="hist-row" style={{ padding: '12px 18px' }}>
+                  <span className="avatar" style={{ borderRadius: 10 }}>{i + 1}</span>
+                  <div style={{ minWidth: 0 }}><strong>{t.teamName}</strong><p className="muted" style={{ fontSize: 12.5 }}>{t.category} · Trưởng đoàn {t.captain}</p></div>
+                  <span className={`badge ${t.status === 'APPROVED' ? 'badge-ok' : 'badge-warn'}`} style={{ marginLeft: 'auto' }}>{t.status === 'APPROVED' ? 'Đã duyệt' : 'Chờ duyệt'}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {tab === 'matches' && (matches.length === 0
+            ? <div className="card card-pad"><EmptyState icon={CalendarDays} title="Chưa có lịch thi đấu">Lịch sẽ được ban tổ chức công bố sau khi chốt danh sách đội.</EmptyState></div>
+            : rounds.map(([round, list]) => (
+              <div key={round} className="stack" style={{ '--stack-gap': '8px' }}>
+                <h3 className="h3">{round}</h3>
+                {list.map((m) => {
+                  const fin = m.status === 'COMPLETED';
+                  return (
+                    <div key={m.id} className="match-row" style={{ gridTemplateColumns: '150px minmax(0,1fr) auto minmax(0,1fr)' }}>
+                      <div className="when muted" style={{ fontSize: 12.5 }} title={m.location}><strong style={{ color: 'var(--ink)' }}>{fmtTime(m.matchTime)}</strong><span>{m.location}</span></div>
+                      <span className="team right">{m.team1Name}</span>
+                      <span className={`match-score${fin ? ' done' : ''}`}>{fin ? `${m.team1Score} - ${m.team2Score}` : 'vs'}</span>
+                      <span className="team">{m.team2Name}</span>
+                    </div>
+                  );
+                })}
               </div>
-              <div className="se-ticket-row">
-                <strong>Đội / VĐV:</strong>
-                <span>{successResult.teamName}</span>
-              </div>
-              <div className="se-ticket-row">
-                <strong>Lệ phí:</strong>
-                <strong style={{ color: "var(--primary)" }}>{formatMoney(tournament?.fee || tournament?.entryFee)}</strong>
-              </div>
+            )))}
+
+          {tab === 'standings' && (
+            <div className="card" style={{ overflow: 'hidden' }}>
+              {standings.length === 0 ? <div className="card-pad"><EmptyState icon={Trophy} title="Chưa có kết quả">Bảng xếp hạng cập nhật ngay khi có tỷ số trận đầu tiên.</EmptyState></div> : (
+                <div className="table-wrap"><table className="table">
+                  <thead><tr><th>#</th><th>Đội</th><th>Trận</th><th>T-H-B</th><th>Hiệu số</th><th>Điểm</th></tr></thead>
+                  <tbody>{standings.map((s, i) => <tr key={s.teamName} className={i < 2 ? 'top' : ''}><td>{i + 1}</td><td><strong>{s.teamName}</strong></td><td>{s.played}</td><td>{s.won}-{s.drawn}-{s.lost}</td><td>{s.goalDifference > 0 ? `+${s.goalDifference}` : s.goalDifference}</td><td><strong style={{ color: 'var(--brand-700)' }}>{s.points}</strong></td></tr>)}</tbody>
+                </table></div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <aside className="vd-book">
+          <div className="card card-pad stack" style={{ '--stack-gap': '14px' }}>
+            <div><small className="muted" style={{ fontSize: 12.5 }}>Lệ phí tham gia</small><div style={{ fontSize: 28, fontWeight: 800, color: 'var(--brand-700)', letterSpacing: '-.02em' }}>{fee ? formatVnd(fee) : 'Miễn phí'}<small style={{ fontSize: 13, color: 'var(--muted)', fontWeight: 600 }}>{fee ? ' / đội' : ''}</small></div></div>
+            <div>
+              <div className="row-between" style={{ fontSize: 13.5 }}><span><strong>{taken}</strong>/{tour.maxTeams} đội đã đăng ký</span><span className="muted">{approvedTeams.length} đã duyệt</span></div>
+              <div className={`meter${left <= 2 ? ' warn' : ''}`} style={{ marginTop: 8 }}><i style={{ width: `${Math.min(100, (taken / Math.max(1, tour.maxTeams)) * 100)}%` }} /></div>
+              {tour.status === 'OPEN' && <p style={{ fontSize: 12.5, marginTop: 6, color: left <= 2 ? 'var(--warn)' : 'var(--muted)', fontWeight: 600 }}>{left ? `Còn ${left} suất` : 'Đã đủ số đội'}</p>}
+            </div>
+            <div className="stack" style={{ '--stack-gap': '6px', fontSize: 13.5, color: 'var(--ink-2)' }}>
+              <span><CalendarDays size={14} style={{ verticalAlign: -2 }} /> {fmtDate(tour.startDate)} – {fmtDate(tour.endDate)}</span>
+              {tour.location && <span><MapPin size={14} style={{ verticalAlign: -2 }} /> {tour.location}</span>}
+              <span><UserRound size={14} style={{ verticalAlign: -2 }} /> Ban tổ chức: {tour.creatorName || 'SportEvent'}</span>
             </div>
 
-            <button className="se-btn se-btn-primary" style={{ width: "auto" }} onClick={() => setSuccessResult(null)}>
-              Xem lại chi tiết giải
-            </button>
+            {activeMine ? (
+              <Alert tone={activeMine.status === 'APPROVED' ? 'ok' : 'info'}>
+                Đội <strong>{activeMine.teamName}</strong> ({activeMine.regCode}): {REG_BADGE[activeMine.status]?.[0]}.
+                {Number(activeMine.fee) > 0 && <> Lệ phí: <strong>{activeMine.paymentStatus === 'SUCCESS' ? 'đã đóng' : 'chưa đóng'}</strong>.</>}
+              </Alert>
+            ) : mine.some((r) => r.status === 'REJECTED') && <Alert tone="danger">Đăng ký trước bị từ chối: {mine.find((r) => r.status === 'REJECTED')?.rejectionReason}. Bạn có thể đăng ký lại.</Alert>}
+
+            {isOrganizer ? <Link to="/organizer/dashboard" className="btn btn-primary btn-block">Quản lý giải này</Link>
+              : <Button block size="lg" icon={canRegister ? Users : undefined} disabled={!canRegister && isAuthenticated} onClick={openForm}>
+                {canRegister || !isAuthenticated ? (isAuthenticated ? 'Đăng ký đội' : 'Đăng nhập để đăng ký') : activeMine ? 'Bạn đã đăng ký giải này' : tour.status === 'OPEN' && !left ? 'Đã đủ đội' : 'Không nhận đăng ký'}
+              </Button>}
+            <p className="muted" style={{ fontSize: 12 }}>Đăng ký miễn phí; lệ phí đóng cho ban tổ chức sau khi đội được duyệt.</p>
+            {isAuthenticated && !isOrganizer && (
+              <button type="button" className="link-btn muted" style={{ fontSize: 12.5 }} onClick={() => setReport({ type: 'TOURNAMENT', id: tour.id, label: tour.name })}>
+                <Flag size={12} style={{ verticalAlign: -2 }} /> Báo cáo giải đấu
+              </button>
+            )}
           </div>
-        ) : isRegistering ? (
-          /* FORM ĐĂNG KÝ GIẢI ĐẤU */
-          <div className="se-card-detail se-content">
-            <span className="se-eyebrow">BIỂU MẪU ĐĂNG KÝ</span>
-            <h2>{tournament?.name || tournament?.title}</h2>
-            <p className="se-muted">Vui lòng điền thông tin chính xác để Ban Tổ Chức xếp lịch thi đấu.</p>
+        </aside>
+      </div>
 
-            <form onSubmit={handleSubmitRegistration} style={{ marginTop: 20 }}>
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ fontWeight: 700, fontSize: 14 }}>Chọn nội dung / Hạng mục thi đấu</label>
-                <select
-                  className="se-select"
-                  value={regForm.category}
-                  onChange={(e) => setRegForm({ ...regForm, category: e.target.value })}
-                  required
-                >
-                  {(() => {
-                    let cats = [];
-                    if (Array.isArray(tournament?.categories)) cats = tournament.categories;
-                    else if (typeof tournament?.categories === "string") cats = tournament.categories.split(",").map(c => c.trim());
-                    else cats = ["Hạng mục chung"];
-                    return cats.map(c => <option key={c} value={c}>{c}</option>);
-                  })()}
-                </select>
-              </div>
+      <ComplaintDialog target={report} onClose={() => setReport(null)} />
 
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ fontWeight: 700, fontSize: 14 }}>Tên Đội bóng / Vận động viên *</label>
-                <input
-                  className="se-input"
-                  placeholder="Ví dụ: FC Phố Núi"
-                  value={regForm.teamName}
-                  onChange={(e) => setRegForm({ ...regForm, teamName: e.target.value })}
-                  required
-                />
-              </div>
-
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ fontWeight: 700, fontSize: 14 }}>Họ tên Trưởng đoàn / Đại diện *</label>
-                <input
-                  className="se-input"
-                  placeholder="Họ tên người liên hệ"
-                  value={regForm.captainName}
-                  onChange={(e) => setRegForm({ ...regForm, captainName: e.target.value })}
-                  required
-                />
-              </div>
-
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ fontWeight: 700, fontSize: 14 }}>Số điện thoại liên hệ *</label>
-                <input
-                  className="se-input"
-                  type="tel"
-                  placeholder="0912345678"
-                  value={regForm.phone}
-                  onChange={(e) => setRegForm({ ...regForm, phone: e.target.value })}
-                  required
-                />
-              </div>
-
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ fontWeight: 700, fontSize: 14 }}>Hình thức đóng lệ phí ({formatMoney(tournament?.fee || tournament?.entryFee)})</label>
-                <select
-                  className="se-select"
-                  value={regForm.paymentMethod}
-                  onChange={(e) => setRegForm({ ...regForm, paymentMethod: e.target.value })}
-                >
-                  {Object.entries(PAYMENT_METHODS).map(([key, label]) => (
-                    <option key={key} value={key}>{label}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div style={{ marginBottom: 20 }}>
-                <label style={{ fontWeight: 700, fontSize: 14 }}>Ghi chú thêm</label>
-                <textarea
-                  className="se-input"
-                  style={{ minHeight: 85 }}
-                  placeholder="Màu áo, danh sách cầu thủ..."
-                  value={regForm.note}
-                  onChange={(e) => setRegForm({ ...regForm, note: e.target.value })}
-                />
-              </div>
-
-              {regError && <div style={{ color: "#b91c1c", background: "#fef2f2", padding: 12, borderRadius: 8, marginBottom: 16 }}>{regError}</div>}
-
-              <div style={{ display: "flex", gap: 12 }}>
-                <button type="button" className="se-btn se-btn-secondary" style={{ flex: 1 }} onClick={() => setIsRegistering(false)}>
-                  Hủy bỏ
-                </button>
-                <button type="submit" className="se-btn se-btn-primary" style={{ flex: 2 }} disabled={regLoading}>
-                  {regLoading ? "Đang gửi..." : "Gửi đơn đăng ký"}
-                </button>
-              </div>
-            </form>
-          </div>
-        ) : (
-          /* CHI TIẾT GIẢI ĐẤU */
-          <div className="se-card-detail">
-            <img
-              src={tournament?.image || tournament?.imageUrl || "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=800&q=80"}
-              alt={tournament?.name || tournament?.title}
-              className="se-banner"
-            />
-
-            <div className="se-content">
-              <span className="se-status-badge">
-                {TOURNAMENT_STATUS[tournament?.status] || tournament?.status || "Đang mở đăng ký"}
-              </span>
-              <span className="se-eyebrow" style={{ display: "block", marginTop: 4 }}>Mã giải: {id}</span>
-              <h1 style={{ margin: "6px 0 10px 0", fontSize: 28 }}>{tournament?.name || tournament?.title}</h1>
-              <p className="se-muted" style={{ fontSize: 15 }}>📍 {tournament?.location || tournament?.address}</p>
-
-              <div className="se-grid-info">
-                <div>
-                  <div className="se-box">
-                    <h3>Giới thiệu giải đấu</h3>
-                    <p className="se-muted" style={{ lineHeight: 1.6, margin: 0 }}>
-                      {tournament?.description || "Chưa có thông tin mô tả chi tiết từ Ban Tổ Chức."}
-                    </p>
-                  </div>
-
-                  <div className="se-box">
-                    <h3>Điều lệ & Thể thức thi đấu</h3>
-                    <p className="se-muted" style={{ lineHeight: 1.6, margin: 0 }}>
-                      {tournament?.rules || "Ban hành theo điều lệ tiêu chuẩn bộ môn thể thao phong trào."}
-                    </p>
-                  </div>
-
-                  <div className="se-box">
-                    <h3>Cơ cấu giải thưởng</h3>
-                    <p className="se-muted" style={{ lineHeight: 1.6, margin: 0 }}>
-                      {tournament?.prizes || "Huy chương, cúp lưu niệm và tiền thưởng tiền mặt."}
-                    </p>
-                  </div>
-
-                  <div className="se-box">
-                    <h3>Danh sách đội đã đăng ký</h3>
-                    {tournament?.registeredTeamsList && tournament.registeredTeamsList.length > 0 ? (
-                      <ul style={{ paddingLeft: 20, margin: 0, color: "var(--muted)" }}>
-                        {tournament.registeredTeamsList.map((team, idx) => (
-                          <li key={idx} style={{ marginBottom: 6 }}>
-                            <strong>{team.teamName}</strong> (Trưởng đoàn: {team.captain})
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="se-muted" style={{ margin: 0 }}>Chưa có đội nào đăng ký hoặc danh sách đang cập nhật.</p>
-                    )}
-                  </div>
-
-                  <div className="se-box">
-                    <h3>Lịch thi đấu & Kết quả</h3>
-                    {matches.length > 0 ? (
-                      <div style={{ display: "grid", gap: 10 }}>
-                        {matches.map((m) => (
-                          <div key={m.id} style={{ background: "#fff", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                            <div>
-                              <div style={{ fontSize: 12, color: "var(--primary)", fontWeight: 700 }}>{m.roundName || "Vòng bảng"} · {m.location || "Sân thi đấu"}</div>
-                              <div style={{ fontWeight: 700, fontSize: 14, marginTop: 2 }}>
-                                {m.team1Name} {m.status === "COMPLETED" ? `${m.team1Score ?? 0} - ${m.team2Score ?? 0}` : "vs"} {m.team2Name}
-                              </div>
-                            </div>
-                            <span style={{ fontSize: 12, fontWeight: 700, padding: "3px 10px", borderRadius: 99, background: m.status === "COMPLETED" ? "#dcfce7" : "#e0f2fe", color: m.status === "COMPLETED" ? "#166534" : "#075985" }}>
-                              {m.status === "COMPLETED" ? "Đã kết thúc" : (m.matchTime ? new Date(m.matchTime).toLocaleString("vi-VN") : "Chờ thi đấu")}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="se-muted" style={{ margin: 0 }}>Lịch thi đấu đang được Ban Tổ Chức cập nhật.</p>
-                    )}
-                  </div>
-
-                  <div className="se-box">
-                    <h3>Bảng xếp hạng</h3>
-                    {standings.length > 0 ? (
-                      <div style={{ overflowX: "auto" }}>
-                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
-                          <thead>
-                            <tr style={{ borderBottom: "1px solid var(--border)", color: "var(--muted)" }}>
-                              <th style={{ padding: "8px 6px" }}>#</th>
-                              <th style={{ padding: "8px 6px" }}>Đội</th>
-                              <th style={{ padding: "8px 6px" }}>Trận</th>
-                              <th style={{ padding: "8px 6px" }}>T/H/B</th>
-                              <th style={{ padding: "8px 6px" }}>HS</th>
-                              <th style={{ padding: "8px 6px" }}>Điểm</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {standings.map((row, idx) => (
-                              <tr key={row.teamName} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                                <td style={{ padding: "8px 6px", fontWeight: 700 }}>{idx + 1}</td>
-                                <td style={{ padding: "8px 6px", fontWeight: 700 }}>{row.teamName}</td>
-                                <td style={{ padding: "8px 6px" }}>{row.played}</td>
-                                <td style={{ padding: "8px 6px" }}>{row.won}/{row.drawn}/{row.lost}</td>
-                                <td style={{ padding: "8px 6px" }}>{row.goalDifference}</td>
-                                <td style={{ padding: "8px 6px", fontWeight: 800, color: "var(--primary)" }}>{row.points}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ) : (
-                      <p className="se-muted" style={{ margin: 0 }}>Chưa có dữ liệu bảng xếp hạng.</p>
-                    )}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="se-box" style={{ background: "#ffffff", border: "2px solid var(--primary)" }}>
-                    <h3 style={{ color: "var(--primary)" }}>Thông tin chung</h3>
-                    <div className="se-ticket-row">
-                      <span className="se-muted">Thời gian:</span>
-                      <strong>{tournament?.startDate}</strong>
-                    </div>
-                    <div className="se-ticket-row">
-                      <span className="se-muted">Lệ phí:</span>
-                      <strong style={{ color: "var(--primary)" }}>{formatMoney(tournament?.fee || tournament?.entryFee)}</strong>
-                    </div>
-                    <div className="se-ticket-row">
-                      <span className="se-muted">Số đội tham gia:</span>
-                      <strong>{tournament?.currentTeams || 0} / {tournament?.maxTeams || "Không giới hạn"}</strong>
-                    </div>
-
-                    <div style={{ marginTop: 20 }}>
-                      <button
-                        className="se-btn se-btn-primary"
-                        onClick={handleOpenRegister}
-                        disabled={tournament?.status && tournament.status !== "OPEN"}
-                      >
-                        {tournament?.status === "OPEN" || !tournament?.status ? "Đăng ký tham gia ngay" : "Đã đóng đăng ký"}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
+      <Modal size="lg" open={Boolean(form)} onClose={() => setForm(null)} title={`Đăng ký: ${tour.name}`}
+        footer={<><Button variant="ghost" onClick={() => setForm(null)}>Hủy</Button><Button type="submit" form="reg-form" loading={busy} icon={CheckCircle2}>Gửi đăng ký</Button></>}>
+        {form && (
+          <form id="reg-form" onSubmit={submit} className="stack" style={{ '--stack-gap': '12px' }}>
+            <Alert tone="danger">{error}</Alert>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+              <Field label="Tên đội / VĐV *" htmlFor="r-team"><input id="r-team" required maxLength={150} className="control" value={form.teamName} onChange={(e) => setForm({ ...form, teamName: e.target.value })} /></Field>
+              <Field label="Hạng mục" htmlFor="r-cat"><select id="r-cat" className="control" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{cats.map((c) => <option key={c}>{c}</option>)}</select></Field>
+              <Field label="Trưởng đoàn *" htmlFor="r-cap"><input id="r-cap" required maxLength={120} className="control" value={form.captainName} onChange={(e) => setForm({ ...form, captainName: e.target.value })} /></Field>
+              <Field label="Số điện thoại *" htmlFor="r-phone"><input id="r-phone" required inputMode="tel" className="control" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
             </div>
+            <Field label="Email liên hệ" htmlFor="r-mail"><input id="r-mail" type="email" className="control" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
+            <Field label="Số thành viên (kể cả trưởng đoàn)" htmlFor="r-count" hint={listed > Number(form.memberCount) ? `Danh sách có ${listed} người, sẽ ghi nhận ${listed}.` : undefined}>
+              <div className="qty" style={{ width: 'fit-content' }}>
+                <button type="button" aria-label="Giảm" onClick={() => setForm({ ...form, memberCount: Math.max(1, Number(form.memberCount) - 1) })}><Minus size={15} /></button>
+                <input id="r-count" type="number" min={1} max={60} value={form.memberCount} onChange={(e) => setForm({ ...form, memberCount: e.target.value })} style={{ width: 56, textAlign: 'center', border: 0, background: 'transparent', fontWeight: 700 }} />
+                <button type="button" aria-label="Tăng" onClick={() => setForm({ ...form, memberCount: Math.min(60, Number(form.memberCount) + 1) })}><Plus size={15} /></button>
+              </div>
+            </Field>
+            <Field label="Danh sách thành viên (mỗi dòng một người)" htmlFor="r-mem" hint="Không bắt buộc — có thể bổ sung với ban tổ chức sau.">
+              <textarea id="r-mem" rows={4} maxLength={2000} className="control" placeholder={'Nguyễn Văn A - số 10\nTrần Văn B - thủ môn'} value={form.members} onChange={(e) => setForm({ ...form, members: e.target.value })} />
+            </Field>
+            {fee > 0 && (
+              <Field label="Cách đóng lệ phí">
+                <div className="segmented" style={{ width: 'fit-content' }}>
+                  {[['BANK_TRANSFER', 'Chuyển khoản'], ['CASH', 'Tiền mặt']].map(([v, l]) => <button key={v} type="button" aria-pressed={form.paymentMethod === v} onClick={() => setForm({ ...form, paymentMethod: v })}><Wallet size={14} style={{ display: 'inline', verticalAlign: -2 }} /> {l}</button>)}
+                </div>
+              </Field>
+            )}
+            <Field label="Ghi chú cho ban tổ chức" htmlFor="r-note"><textarea id="r-note" rows={2} maxLength={500} className="control" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
+          </form>
+        )}
+      </Modal>
+
+      <Modal open={Boolean(done)} onClose={() => setDone(null)} title="Đăng ký thành công 🎉" footer={<Button onClick={() => { setDone(null); setTab('teams'); }}>Xem danh sách đội</Button>}>
+        {done && (
+          <div className="stack" style={{ '--stack-gap': '8px', fontSize: 14 }}>
+            <p>Mã đăng ký: <strong style={{ fontSize: 18, color: 'var(--brand-700)' }}>{done.regCode}</strong></p>
+            <p>Đội <strong>{done.teamName}</strong> · {done.memberCount} thành viên · {done.category}</p>
+            {Number(done.fee) > 0 && <Alert tone="info">Lệ phí {formatVnd(done.fee)} — đóng {done.paymentMethod === 'CASH' ? 'tiền mặt' : 'chuyển khoản'} cho ban tổ chức sau khi đội được duyệt. Ghi mã <strong>{done.regCode}</strong> trong nội dung chuyển khoản.</Alert>}
+            <p className="muted">Theo dõi trạng thái ở mục <Link to="/profile">Tài khoản → Giải đấu</Link>.</p>
           </div>
         )}
-      </div>
-    </div>
+      </Modal>
+    </section>
   );
 }

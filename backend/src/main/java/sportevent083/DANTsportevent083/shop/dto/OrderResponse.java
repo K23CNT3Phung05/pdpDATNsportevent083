@@ -26,8 +26,21 @@ public record OrderResponse(
         String phone,
         PaymentMethod paymentMethod,
         PaymentStatus paymentStatus,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        String courtName,
+        String serveSlot,
+        java.time.LocalDate serveDate,
+        Long servedBookingId,
+        String customerName,
+        String deliveryNote
 ) {
+    /** Same order, with where and when to serve it filled in. */
+    public OrderResponse withServe(String court, String slot, java.time.LocalDate date, String customer) {
+        return new OrderResponse(id, orderCode, userId, productId, bookingId, productName, quantity, unitPrice, totalAmount, status,
+                fulfillmentType, venueId, venueName, shippingAddress, phone, paymentMethod, paymentStatus, createdAt,
+                court, slot, date, servedBookingId, customerName != null ? customerName : customer, deliveryNote);
+    }
+
     public static OrderResponse from(Order order) {
         return new OrderResponse(
                 order.getId(),
@@ -47,7 +60,13 @@ public record OrderResponse(
                 order.getPhone(),
                 order.getPaymentMethod(),
                 order.getPaymentStatus(),
-                order.getCreatedAt()
+                order.getCreatedAt(),
+                order.getCourtName(),
+                order.getServeSlot(),
+                order.getServeDate(),
+                order.getServedBookingId(),
+                order.getCustomerName(),
+                order.getDeliveryNote()
         );
     }
 }

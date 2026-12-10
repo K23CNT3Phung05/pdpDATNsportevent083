@@ -17,12 +17,15 @@ import sportevent083.DANTsportevent083.payment.entity.Payment;
 import sportevent083.DANTsportevent083.payment.entity.PaymentMethod;
 import sportevent083.DANTsportevent083.payment.entity.PaymentStatus;
 import sportevent083.DANTsportevent083.payment.repository.PaymentRepository;
+import sportevent083.DANTsportevent083.promotion.service.LoyaltyService;
+import sportevent083.DANTsportevent083.promotion.service.PricingService;
 import sportevent083.DANTsportevent083.shop.entity.Product;
 import sportevent083.DANTsportevent083.shop.entity.Order;
 import sportevent083.DANTsportevent083.shop.entity.OrderStatus;
 import sportevent083.DANTsportevent083.shop.entity.FulfillmentType;
 import sportevent083.DANTsportevent083.shop.repository.OrderRepository;
 import sportevent083.DANTsportevent083.shop.repository.ProductRepository;
+import sportevent083.DANTsportevent083.sport.SportKeys;
 import sportevent083.DANTsportevent083.sport.entity.Sport;
 import sportevent083.DANTsportevent083.sport.repository.SportRepository;
 import sportevent083.DANTsportevent083.team.entity.Team;
@@ -43,7 +46,6 @@ import sportevent083.DANTsportevent083.venue.repository.VenueRepository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -67,6 +69,8 @@ public class DataSeeder implements CommandLineRunner {
     private final BookingRepository bookingRepository;
     private final PaymentRepository paymentRepository;
     private final PasswordEncoder passwordEncoder;
+    private final PricingService pricingService;
+    private final LoyaltyService loyaltyService;
 
     public DataSeeder(
             UserRepository userRepository,
@@ -81,7 +85,11 @@ public class DataSeeder implements CommandLineRunner {
             NewsRepository newsRepository,
             BookingRepository bookingRepository,
             PaymentRepository paymentRepository,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder,
+            PricingService pricingService,
+            LoyaltyService loyaltyService) {
+        this.pricingService = pricingService;
+        this.loyaltyService = loyaltyService;
         this.userRepository = userRepository;
         this.sportRepository = sportRepository;
         this.venueRepository = venueRepository;
@@ -103,10 +111,18 @@ public class DataSeeder implements CommandLineRunner {
         User owner = ensureUser("Nguyễn Văn Chủ Sân", "owner@sportevent.vn", "0902000002", "Owner@123", UserRole.OWNER);
         User organizer = ensureUser("Trần Thị Ban Tổ Chức", "organizer@sportevent.vn", "0903000003", "Organizer@123", UserRole.ORGANIZER);
         User customer = ensureUser("Phạm Đình Phùng", "customer@sportevent.vn", "0904000004", "Customer@123", UserRole.CUSTOMER);
+        // A second, independent court owner: each owner sees and runs only their own courts.
+        User northOwner = ensureUser("Hoàng Minh Đức", "owner2@sportevent.vn", "0907000007", "Owner@123", UserRole.OWNER);
 
         seedSports();
         archiveLegacyDemoVenues(owner.getId());
         seedOfficialVenueReferences(admin.getId());
+        seedDemoVenues(owner.getId(), northOwner.getId());
+        // Real courts taken from OpenStreetMap, run by their own partner owner account.
+        User mapPartner = ensureUser("Đối tác Sân Liên Kết", "doitac@sportevent.vn", "0908000008", "Owner@123", UserRole.OWNER);
+        seedRealMapVenues(mapPartner.getId());
+        seedVenueFacts();
+        seedCourts();
         if (tournamentRepository.count() == 0) {
             seedTournamentsAndMatches(organizer.getId(), customer.getId());
         }
@@ -124,8 +140,131 @@ public class DataSeeder implements CommandLineRunner {
             seedSampleBooking(customer.getId());
         }
         seedSampleShopOrder(customer.getId());
+        // Time-slot and weekend pricing for every bookable venue, and a loyalty history for the demo customer.
+        venueRepository.findAll().stream()
+                .filter(v -> v.isActive() && v.getStatus() == VenueStatus.APPROVED && v.getPricePerHour() != null && v.getPricePerHour() > 0)
+                .forEach(v -> pricingService.seedDefaults(v.getId()));
+        loyaltyService.seedDemo(customer.getId());
+        seedRoleRequests();
+        if (bookingRepository.count() <= 1) {
+            seedOwnerBookings(owner.getId(), customer);
+        }
+        if (pickupGameRepository.count() == 0) {
+            seedPickupGames(owner.getId(), customer);
+        }
 
         log.info("DataSeeder hoàn tất kiểm tra và khởi tạo dữ liệu mẫu SportEvent083.");
+    }
+
+    /** Court type, surface, amenities and a cancellation policy for listed courts that have none yet. */
+    private void seedVenueFacts() {
+        // Must agree with the real rule: customers cancel themselves up to 3 hours before start, full refund.
+        String[] policies = {
+                "Khách tự hủy trên ứng dụng trước giờ chơi 3 tiếng, tiền đã trả được hoàn đầy đủ. Sát giờ vui lòng gọi chủ sân.",
+                "Muốn đổi giờ vui lòng gọi chủ sân trước giờ chơi; sân hỗ trợ đổi sang khung còn trống trong tuần.",
+                "Lịch cố định hằng tuần muốn ngừng vui lòng báo chủ sân trước 3 ngày; từng buổi lẻ tự hủy trên ứng dụng trước giờ chơi 3 tiếng.",
+        };
+        // Older demo data carried policies that contradicted that rule; replace only those exact sample texts.
+        java.util.Map<String, String> outdated = java.util.Map.of(
+                "Hủy miễn phí trước giờ đá 24 tiếng. Hủy sát giờ vui lòng báo chủ sân.", policies[0],
+                "Hủy miễn phí trước giờ chơi 24 tiếng. Hủy sát giờ vui lòng báo chủ sân.", policies[0],
+                "Hủy trước 12 tiếng được đổi lịch miễn phí; sau đó không hoàn tiền cọc.", policies[1],
+                "Lịch cố định hủy trước 3 ngày; lịch lẻ hủy trước 6 tiếng.", policies[2]);
+        for (Venue v : venueRepository.findAll()) {
+            String fixed = v.getCancellationPolicy() == null ? null : outdated.get(v.getCancellationPolicy().trim());
+            if (fixed != null) {
+                v.setCancellationPolicy(fixed);
+                venueRepository.save(v);
+            }
+        }
+        int i = 0;
+        for (Venue v : venueRepository.findAll()) {
+            if (!v.isActive() || v.getStatus() != VenueStatus.APPROVED || v.getAmenities() != null) continue;
+            String sport = String.valueOf(v.getSportName()).toLowerCase(java.util.Locale.ROOT);
+            String court;
+            String surface;
+            String amenities;
+            if (sport.contains("bóng đá") || sport.contains("futsal")) {
+                court = sport.contains("futsal") ? "Sân 5 người trong nhà" : (i % 2 == 0 ? "Sân 7 người" : "Sân 5 người");
+                surface = sport.contains("futsal") ? "Sàn gỗ" : "Cỏ nhân tạo";
+                amenities = "Bãi giữ xe,Đèn LED,Phòng thay đồ,Nhà tắm,Căng tin" + (i % 3 == 0 ? ",Trọng tài" : ",Wifi");
+            } else if (sport.contains("cầu lông")) {
+                court = "Sân đôi trong nhà"; surface = "Thảm PU";
+                amenities = "Bãi giữ xe,Điều hòa,Cho thuê dụng cụ,Phòng thay đồ,Wifi";
+            } else if (sport.contains("tennis") || sport.contains("pickleball")) {
+                court = i % 2 == 0 ? "Sân ngoài trời" : "Sân trong nhà"; surface = "Sàn acrylic";
+                amenities = "Bãi giữ xe,Đèn LED,Cho thuê dụng cụ,Ghế khán giả,Căng tin";
+            } else if (sport.contains("bóng rổ")) {
+                court = "Sân tiêu chuẩn 3x3 / 5x5"; surface = "Sàn gỗ";
+                amenities = "Bãi giữ xe,Mái che,Đèn LED,Ghế khán giả,Wifi";
+            } else {
+                court = "Sân tiêu chuẩn"; surface = null;
+                amenities = "Bãi giữ xe,Đèn LED,Phòng thay đồ";
+            }
+            v.setCourtType(court);
+            v.setSurface(surface);
+            v.setAmenities(amenities);
+            v.setCancellationPolicy(policies[i % policies.length]);
+            venueRepository.save(v);
+            i++;
+        }
+    }
+
+    /**
+     * Real sports centres usually rent several courts of the same kind. Venues without a court list get a typical
+     * number for their sport (badminton halls 4–6 courts, football clusters 2–3 pitches...), fixed by the venue id.
+     */
+    private void seedCourts() {
+        for (Venue v : venueRepository.findAll()) {
+            if (v.getCourtNames() != null) continue;
+            String key = String.valueOf(v.getSportKey());
+            long n = v.getId() == null ? 0 : v.getId();
+            int count;
+            String prefix = "Sân ";
+            boolean letters = false;
+            switch (key) {
+                case "badminton" -> count = 4 + (int) (n % 3);
+                case "pickleball" -> count = 3 + (int) (n % 2);
+                case "tennis" -> count = 2 + (int) (n % 2);
+                case "football" -> { count = 2 + (int) (n % 2); letters = true; }
+                case "basketball", "volleyball" -> count = 1 + (int) (n % 2);
+                case "swimming" -> { count = 1; prefix = "Hồ "; }
+                case "billiards" -> { count = 6 + (int) (n % 3); prefix = "Bàn "; }
+                default -> count = 1 + (int) (n % 2);
+            }
+            java.util.List<String> names = new java.util.ArrayList<>();
+            for (int i = 0; i < count; i++) names.add(prefix + (letters ? String.valueOf((char) ('A' + i)) : String.valueOf(i + 1)));
+            v.setCourtNames(String.join(",", names));
+            venueRepository.save(v);
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private sportevent083.DANTsportevent083.user.repository.RoleRequestRepository roleRequestRepository;
+
+    /** Two waiting partner requests so the admin review screen has something to show in the demo. */
+    private void seedRoleRequests() {
+        if (roleRequestRepository.count() > 0) return;
+        User a = ensureUser("Lê Minh Khoa", "khoa.partner@sportevent.vn", "0905000005", "Customer@123", UserRole.CUSTOMER);
+        User b = ensureUser("Võ Thu Hà", "ha.partner@sportevent.vn", "0906000006", "Customer@123", UserRole.CUSTOMER);
+        roleRequestRepository.save(roleRequest(a.getId(), UserRole.OWNER, "Sân bóng Khoa Phát",
+                "215 Lê Văn Việt, Thủ Đức, TP. Hồ Chí Minh", a.getPhone(),
+                "Tôi có cụm 3 sân cỏ nhân tạo 7 người, muốn đưa lên SportEvent để nhận đặt sân online và chạy khuyến mãi giờ vắng."));
+        roleRequestRepository.save(roleRequest(b.getId(), UserRole.ORGANIZER, "CLB Cầu lông Sống Khỏe",
+                "Nhà thi đấu Phú Thọ, Quận 11, TP. Hồ Chí Minh", b.getPhone(),
+                "CLB tổ chức giải phong trào mỗi quý (~32 đội), cần công cụ nhận đăng ký, thu lệ phí và xếp lịch thi đấu."));
+    }
+
+    private sportevent083.DANTsportevent083.user.entity.RoleRequest roleRequest(Long userId, UserRole role, String org,
+            String address, String phone, String reason) {
+        var r = new sportevent083.DANTsportevent083.user.entity.RoleRequest();
+        r.setUserId(userId);
+        r.setRequestedRole(role);
+        r.setOrganizationName(org);
+        r.setOrganizationAddress(address);
+        r.setContactPhone(phone);
+        r.setReason(reason);
+        return r;
     }
 
     private User ensureUser(String fullName, String email, String phone, String rawPassword, UserRole role) {
@@ -141,90 +280,201 @@ public class DataSeeder implements CommandLineRunner {
         });
     }
 
+    /**
+     * The sports people actually book in Vietnam today (most popular first). Older demo catalogues
+     * listed all 48 National Games sports; anything outside this list is removed when no venue,
+     * tournament or team still uses it.
+     */
+    private static final List<String[]> POPULAR_SPORTS = List.of(
+            new String[]{"Bóng đá", "football", "Sân 5, 7 và 11 người, cỏ nhân tạo hoặc futsal trong nhà."},
+            new String[]{"Pickleball", "pickleball", "Môn thể thao đang bùng nổ, dễ chơi cho mọi lứa tuổi."},
+            new String[]{"Cầu lông", "badminton", "Sân thảm trong nhà, phù hợp chơi đơn và đôi."},
+            new String[]{"Tennis", "tennis", "Sân cứng hoặc đất nện, có đèn chơi buổi tối."},
+            new String[]{"Bóng chuyền", "volleyball", "Bóng chuyền trong nhà và bãi biển."},
+            new String[]{"Bóng rổ", "basketball", "Sân 5x5 và 3x3 trong nhà hoặc ngoài trời."},
+            new String[]{"Bóng bàn", "table-tennis", "Bàn tiêu chuẩn thi đấu, thuê theo giờ."},
+            new String[]{"Bơi lội", "swimming", "Hồ bơi bốn mùa, vé lượt hoặc theo giờ."},
+            new String[]{"Bi-a", "billiards", "Bàn pool và carom, mở cửa đến khuya."},
+            new String[]{"Golf", "golf", "Sân tập golf và sân mini cho người mới."},
+            new String[]{"Chạy bộ", "running", "Giải chạy cộng đồng, chạy địa hình và marathon."}
+    );
+
     private void seedSports() {
-        List<String[]> sports = List.of(
-                new String[]{"Điền kinh", "Chạy đường piste, tiếp sức, nhảy và ném; gồm nội dung chạy địa hình."},
-                new String[]{"Bơi lội", "Bơi và nhảy cầu; các nội dung hồ bơi cần cơ sở chuyên dụng."},
-                new String[]{"Thể dục dụng cụ", "Các nội dung thể dục dụng cụ trong nhà."},
-                new String[]{"Bóng đá", "Bóng đá 11 người và futsal; cần chọn quy mô sân cụ thể khi đăng sân."},
-                new String[]{"Vật", "Vật tự do, vật cổ điển và vật bãi biển."},
-                new String[]{"Bắn súng", "Môn bắn súng thể thao; địa điểm sử dụng phải đáp ứng điều kiện chuyên ngành."},
-                new String[]{"Bắn cung", "Bắn cung thể thao ngoài trời và trong nhà."},
-                new String[]{"Cử tạ", "Môn cử tạ và tập luyện sức mạnh."},
-                new String[]{"Judo", "Võ thuật Judo."},
-                new String[]{"Taekwondo", "Võ thuật Taekwondo."},
-                new String[]{"Boxing", "Quyền Anh."},
-                new String[]{"Đấu kiếm", "Đấu kiếm thể thao; cần cơ sở và trang bị chuyên dụng."},
-                new String[]{"Cầu lông", "Cầu lông trong nhà."},
-                new String[]{"Tennis", "Quần vợt sân cứng hoặc sân đất nện."},
-                new String[]{"Đua thuyền", "Canoeing, rowing, thuyền truyền thống và sailing; cần mặt nước phù hợp."},
-                new String[]{"Bóng chuyền", "Bóng chuyền trong nhà và bãi biển."},
-                new String[]{"Bóng rổ", "Nội dung 5x5 và 3x3."},
-                new String[]{"Bóng ném", "Bóng ném trong nhà và bãi biển."},
-                new String[]{"Xe đạp", "Xe đạp đường trường và địa hình."},
-                new String[]{"Golf", "Golf tại sân đạt điều kiện hoạt động."},
-                new String[]{"Triathlon", "Ba môn phối hợp; gồm bơi, đạp xe và chạy."},
-                new String[]{"Karate", "Võ thuật Karate."},
-                new String[]{"Wushu", "Wushu biểu diễn và đối kháng."},
-                new String[]{"Cầu mây", "Cầu mây trong nhà và bãi biển."},
-                new String[]{"Kurash", "Võ thuật Kurash."},
-                new String[]{"Jujitsu", "Các nội dung Jujitsu."},
-                new String[]{"Roller", "Trượt patin thể thao."},
-                new String[]{"Esports", "Thể thao điện tử; địa điểm thi đấu cần hạ tầng phù hợp."},
-                new String[]{"Pencak Silat", "Võ thuật Pencak Silat."},
-                new String[]{"Thể hình", "Thể hình và thể thao thể hình."},
-                new String[]{"Muay", "Võ thuật Muay."},
-                new String[]{"Bi sắt", "Bi sắt (Petanque)."},
-                new String[]{"Kickboxing", "Võ thuật Kickboxing."},
-                new String[]{"Bowling", "Bowling tại trung tâm có đường băng chuyên dụng."},
-                new String[]{"Cờ vua - Cờ tướng - Cờ vây", "Nhóm môn cờ: cờ vua, cờ tướng và cờ vây."},
-                new String[]{"Bi-a / Billiards", "Billiards và Snooker."},
-                new String[]{"Khiêu vũ thể thao", "Khiêu vũ thể thao."},
-                new String[]{"Aerobic thể thao", "Thể dục aerobic thi đấu."},
-                new String[]{"Vovinam", "Võ thuật Vovinam."},
-                new String[]{"Lặn", "Lặn thể thao và lặn chân vịt; cần hồ/cơ sở chuyên dụng."},
-                new String[]{"Võ cổ truyền", "Các môn võ cổ truyền Việt Nam."},
-                new String[]{"Đá cầu", "Đá cầu trong nhà và bãi biển."},
-                new String[]{"Đẩy gậy", "Môn thể thao dân tộc đẩy gậy."},
-                new String[]{"Kéo co", "Kéo co thể thao."},
-                new String[]{"Lân sư rồng", "Múa lân, sư, rồng; nội dung biểu diễn và thi đấu."},
-                new String[]{"Pickleball", "Sân pickleball ngoài trời hoặc trong nhà."},
-                new String[]{"Bóng bàn", "Bóng bàn trong nhà."},
-                new String[]{"MMA", "Võ thuật tổng hợp; cần cơ sở và đội ngũ chuyên môn phù hợp."}
-        );
-        for (String[] item : sports) {
-            if (sportRepository.existsByNameIgnoreCase(item[0])) continue;
-            Sport s = new Sport();
+        List<String> keep = POPULAR_SPORTS.stream().map(s -> s[0]).toList();
+        for (int i = 0; i < POPULAR_SPORTS.size(); i++) {
+            String[] item = POPULAR_SPORTS.get(i);
+            Sport s = sportRepository.findAll().stream()
+                    .filter(existing -> existing.getName().equalsIgnoreCase(item[0]))
+                    .findFirst().orElseGet(Sport::new);
             s.setName(item[0]);
-            s.setDescription(item[1]);
+            s.setSlug(item[1]);
+            s.setDescription(item[2]);
+            s.setSortOrder(i + 1);
             sportRepository.save(s);
+        }
+        // Remove legacy sports nobody uses any more (sports are referenced by name, not by foreign key).
+        sportRepository.findAll().stream()
+                .filter(s -> keep.stream().noneMatch(k -> k.equalsIgnoreCase(s.getName())))
+                .filter(s -> !sportInUse(s.getName()))
+                .forEach(sportRepository::delete);
+    }
+
+    private boolean sportInUse(String sportName) {
+        return venueRepository.findAll().stream().anyMatch(v -> v.isActive() && sportName.equalsIgnoreCase(v.getSportName()))
+                || tournamentRepository.findAll().stream().anyMatch(t -> sportName.equalsIgnoreCase(t.getSport()))
+                || teamRepository.findAll().stream().anyMatch(t -> sportName.equalsIgnoreCase(t.getSport()));
+    }
+
+    /**
+     * Fictional, clearly labelled demo venues so the demo has bookable courts across popular sports.
+     * Courts in TP. Hồ Chí Minh belong to the first demo owner; Hà Nội and Đà Nẵng courts to the second.
+     */
+    private void seedDemoVenues(Long southOwnerId, Long northOwnerId) {
+        seedDemoVenueSet(southOwnerId, northOwnerId);
+        // Databases seeded before the second owner existed: hand the northern demo courts over once.
+        for (Venue venue : venueRepository.findByOwnerId(southOwnerId)) {
+            boolean demo = venue.getDescription() != null && venue.getDescription().contains("dữ liệu minh họa");
+            if (demo && venue.isActive() && !"TP. Hồ Chí Minh".equals(venue.getProvinceName())) {
+                venue.setOwnerId(northOwnerId);
+                venueRepository.save(venue);
+            }
         }
     }
 
+    private void seedDemoVenueSet(Long southOwnerId, Long northOwnerId) {
+        Long ownerId = southOwnerId;
+        String note = " Đây là dữ liệu minh họa cho bản demo SportEvent, không phải cơ sở kinh doanh có thật.";
+        String football = "06:00 - 07:30,07:30 - 09:00,15:00 - 16:30,17:00 - 18:30,18:30 - 20:00,20:00 - 21:30,21:30 - 23:00";
+        String court = Venue.DEFAULT_SLOTS;
+        String allDay = "06:00 - 07:00,07:00 - 08:00,08:00 - 09:00,09:00 - 10:00,16:00 - 17:00,17:00 - 18:30,18:30 - 20:00,20:00 - 21:30";
+        String night = "09:00 - 11:00,14:00 - 16:00,17:00 - 18:30,19:00 - 21:00,21:00 - 23:00";
+        String img = "https://images.unsplash.com/photo-%s?auto=format&fit=crop&w=1000&q=80";
+
+        demoVenue(ownerId, "Green Field Thảo Điền", "Bóng đá", "TP. Hồ Chí Minh", "12 Quốc Hương, Thảo Điền, Thủ Đức, TP. Hồ Chí Minh",
+                10.8045, 106.7330, 450000, football, "Phổ biến", String.format(img, "1574629810360-7efbbe195018"),
+                "Cụm 4 sân cỏ nhân tạo 5-7 người, có đèn LED, phòng thay đồ và bãi giữ xe." + note);
+        demoVenue(ownerId, "Sunrise Pickleball Quận 7", "Pickleball", "TP. Hồ Chí Minh", "88 Nguyễn Thị Thập, Tân Phú, Quận 7, TP. Hồ Chí Minh",
+                10.7374, 106.7238, 220000, court, "Hot", String.format(img, "1554068865-24cecd4e34b8"),
+                "6 sân pickleball mái che, cho thuê vợt và bóng, có huấn luyện viên cuối tuần." + note);
+        demoVenue(ownerId, "Shuttle House Tân Bình", "Cầu lông", "TP. Hồ Chí Minh", "45 Cộng Hòa, Phường 4, Tân Bình, TP. Hồ Chí Minh",
+                10.7998, 106.6578, 120000, court, "Giá tốt", String.format(img, "1626224583764-f87db24ac4ea"),
+                "8 sân thảm tiêu chuẩn thi đấu, trần cao, ánh sáng chống chói." + note);
+        demoVenue(ownerId, "Riverside Tennis Bình Thạnh", "Tennis", "TP. Hồ Chí Minh", "210 Bình Quới, Phường 28, Bình Thạnh, TP. Hồ Chí Minh",
+                10.8234, 106.7320, 300000, court, null, null,
+                "3 sân cứng ven sông, có đèn đêm và dịch vụ nhặt bóng." + note);
+        demoVenue(ownerId, "Hoops Center Phú Nhuận", "Bóng rổ", "TP. Hồ Chí Minh", "19 Hoàng Văn Thụ, Phường 9, Phú Nhuận, TP. Hồ Chí Minh",
+                10.7990, 106.6800, 250000, court, null, null,
+                "Sân bóng rổ trong nhà sàn gỗ, thuê nguyên sân hoặc nửa sân 3x3." + note);
+        ownerId = northOwnerId;
+        demoVenue(ownerId, "Spin Club Đống Đa", "Bóng bàn", "Hà Nội", "56 Tây Sơn, Quang Trung, Đống Đa, Hà Nội",
+                21.0120, 105.8240, 60000, allDay, "Giá tốt", null,
+                "12 bàn bóng bàn tiêu chuẩn, có máy bắn bóng tập luyện." + note);
+        demoVenue(ownerId, "Mỹ Đình Star Arena", "Bóng đá", "Hà Nội", "8 Lê Đức Thọ, Mỹ Đình 2, Nam Từ Liêm, Hà Nội",
+                21.0310, 105.7697, 600000, football, "Phổ biến", null,
+                "Sân 7 người cỏ nhân tạo thế hệ mới, có khán đài nhỏ và livestream trận đấu." + note);
+        demoVenue(ownerId, "Lakeside Pickleball Tây Hồ", "Pickleball", "Hà Nội", "102 Lạc Long Quân, Bưởi, Tây Hồ, Hà Nội",
+                21.0560, 105.8100, 250000, court, "Mới", null,
+                "4 sân ngoài trời view hồ, có quầy nước và khu nghỉ." + note);
+        demoVenue(ownerId, "Blue Lagoon Cầu Giấy", "Bơi lội", "Hà Nội", "25 Trần Thái Tông, Dịch Vọng, Cầu Giấy, Hà Nội",
+                21.0336, 105.7913, 80000, allDay, null, null,
+                "Bể bơi bốn mùa nước ấm 25m, có lớp học bơi cho trẻ em." + note);
+        demoVenue(ownerId, "Cue Master Hai Bà Trưng", "Bi-a", "Hà Nội", "77 Bạch Mai, Hai Bà Trưng, Hà Nội",
+                21.0040, 105.8510, 70000, night, null, null,
+                "20 bàn pool và carom, không gian máy lạnh, mở cửa đến 23h." + note);
+        demoVenue(ownerId, "Beach Point Volleyball Đà Nẵng", "Bóng chuyền", "Đà Nẵng", "Bãi biển Mỹ Khê, Phước Mỹ, Sơn Trà, Đà Nẵng",
+                16.0610, 108.2470, 200000, allDay, "Mới", null,
+                "2 sân bóng chuyền bãi biển cát mịn, cho thuê bóng và lưới." + note);
+        demoVenue(ownerId, "Smash Hub Hải Châu", "Cầu lông", "Đà Nẵng", "150 Nguyễn Văn Linh, Nam Dương, Hải Châu, Đà Nẵng",
+                16.0600, 108.2130, 100000, court, null, null,
+                "6 sân cầu lông có máy lạnh, cho thuê vợt theo giờ." + note);
+        demoVenue(ownerId, "Long Biên Golf Range", "Golf", "Hà Nội", "Đường Long Biên 1, Ngọc Lâm, Long Biên, Hà Nội",
+                21.0478, 105.8785, 350000, allDay, null, null,
+                "Sân tập 40 ô phát bóng, khu putting và lớp golf cho người mới." + note);
+    }
+
+    /**
+     * Courts that exist on OpenStreetMap (name, address and coordinates are real; price and slots are demo values):
+     * at most four per sport around the centre of TP. Hồ Chí Minh, Hà Nội and Đà Nẵng, and up to five near the centre of
+     * each other province that has named courts on the map. Source: classpath seed/real-venues.json.
+     */
+    private void seedRealMapVenues(Long ownerId) {
+        List<java.util.Map<String, Object>> rows;
+        try (java.io.InputStream in = new org.springframework.core.io.ClassPathResource("seed/real-venues.json").getInputStream()) {
+            rows = new com.fasterxml.jackson.databind.ObjectMapper().readValue(in,
+                    new com.fasterxml.jackson.core.type.TypeReference<List<java.util.Map<String, Object>>>() { });
+        } catch (java.io.IOException e) {
+            log.warn("Không đọc được seed/real-venues.json: {}", e.getMessage());
+            return;
+        }
+        java.util.Set<String> existing = new java.util.HashSet<>();
+        venueRepository.findAll().forEach(v -> existing.add(v.getName().toLowerCase(Locale.ROOT)));
+        for (java.util.Map<String, Object> row : rows) {
+            String name = (String) row.get("name");
+            if (!existing.add(name.toLowerCase(Locale.ROOT))) continue;
+            Venue venue = new Venue();
+            venue.setName(name);
+            venue.setAddress((String) row.get("address"));
+            venue.setProvinceName((String) row.get("province"));
+            venue.setSportName((String) row.get("sportName"));
+            venue.setSportKey(SportKeys.of((String) row.get("sportName")));
+            venue.setDescription((String) row.get("description"));
+            venue.setPricePerHour(((Number) row.get("pricePerHour")).doubleValue());
+            venue.setLatitude(((Number) row.get("latitude")).doubleValue());
+            venue.setLongitude(((Number) row.get("longitude")).doubleValue());
+            venue.setSlots((String) row.get("timeSlots"));
+            venue.setCourtType((String) row.get("courtType"));
+            venue.setSurface((String) row.get("surface"));
+            venue.setAmenities((String) row.get("amenities"));
+            venue.setCancellationPolicy((String) row.get("cancellationPolicy"));
+            venue.setRating(0.0);
+            venue.setReviewCount(0);
+            venue.setStatus(VenueStatus.APPROVED);
+            venue.setOwnerId(ownerId);
+            venueRepository.save(venue);
+        }
+    }
+
+    private void demoVenue(Long ownerId, String name, String sportName, String province, String address, double lat, double lng,
+                           double price, String slots, String badge, String imageUrl, String description) {
+        boolean exists = venueRepository.findAll().stream().anyMatch(v -> v.getName().equalsIgnoreCase(name));
+        if (exists) return;
+        Venue venue = new Venue();
+        venue.setName(name);
+        venue.setAddress(address);
+        venue.setProvinceName(province);
+        venue.setSportName(sportName);
+        venue.setSportKey(SportKeys.of(sportName));
+        venue.setDescription(description);
+        venue.setPricePerHour(price);
+        venue.setLatitude(lat);
+        venue.setLongitude(lng);
+        venue.setImageUrl(imageUrl);
+        venue.setBadge(badge);
+        venue.setSlots(slots);
+        venue.setRating(0.0);
+        venue.setReviewCount(0);
+        venue.setStatus(VenueStatus.APPROVED);
+        venue.setOwnerId(ownerId);
+        venueRepository.save(venue);
+    }
     private void seedOfficialVenueReferences(Long adminId) {
-        addOfficialVenueReference(
-                "Nhà thi đấu Phú Thọ",
-                "Số 1 Lữ Gia, Phường Phú Thọ, TP. Hồ Chí Minh",
-                "Đa môn",
-                "Nguồn địa chỉ và hoạt động thi đấu năm 2026: https://dhx.tdtt.gov.vn/Portals/0/files/So%20tay%20tuyen%20truyen_final.pdf. Đây là địa điểm thật, chưa xác nhận hợp tác với SportEvent; giá thuê, lịch trống và tọa độ đặt sân cần đơn vị quản lý xác nhận.",
-                adminId);
+
         addOfficialVenueReference(
                 "Nhà thi đấu Rạch Miễu",
                 "Số 1 đường Hoa Phượng, Phường Cầu Kiệu, TP. Hồ Chí Minh",
                 "Bóng chuyền",
                 "Nguồn địa chỉ và lịch thi đấu năm 2026: https://dhx.tdtt.gov.vn/Portals/0/files/So%20tay%20tuyen%20truyen_final.pdf. Đây là địa điểm thật, chưa xác nhận hợp tác với SportEvent; giá thuê, lịch trống và tọa độ đặt sân cần đơn vị quản lý xác nhận.",
-                adminId);
+                adminId, 10.79618, 106.68723);
         String scheduleSource = "Nguồn: phụ lục lịch và địa điểm Đại hội Thể thao toàn quốc 2026 của Cục Thể dục Thể thao Việt Nam (https://tdtt.gov.vn/LinkClick.aspx?fileticket=pY16Wodr3jo%3D&portalid=0). Địa điểm thi đấu thật, không đồng nghĩa có dịch vụ cho thuê; cần chủ cơ sở xác nhận hợp tác, giá, giờ và tọa độ trước khi mở đặt trên SportEvent.";
-        addOfficialVenueReference("Sân Pickleball NSC The Global City", "Đường Đỗ Xuân Hợp, Phường Bình Trưng, TP. Hồ Chí Minh", "Pickleball", scheduleSource, adminId);
-        addOfficialVenueReference("Trung tâm Bowling Super Lanez", "Số 446 Hoàng Văn Thụ, Phường Tân Sơn Nhất, TP. Hồ Chí Minh", "Bowling", scheduleSource, adminId);
-        addOfficialVenueReference("Nhà thi đấu Hồ Xuân Hương", "Phường Xuân Hòa, TP. Hồ Chí Minh", "Cầu lông", scheduleSource, adminId);
-        addOfficialVenueReference("Nhà thi đấu Lãnh Binh Thăng", "Phường Bình Thới, TP. Hồ Chí Minh", "Bóng rổ", scheduleSource, adminId);
-        addOfficialVenueReference("Nhà thi đấu Nguyễn Du", "Phường Bến Thành, TP. Hồ Chí Minh", "Billiards & Snooker", scheduleSource, adminId);
-        addOfficialVenueReference("Sân vận động Thống Nhất", "Phường Hòa Hưng, TP. Hồ Chí Minh", "Điền kinh", scheduleSource, adminId);
-        addOfficialVenueReference("Nhà thi đấu Quân khu 7", "Phường Đức Nhuận, TP. Hồ Chí Minh", "Boxing", scheduleSource, adminId);
+        // Coordinates from OpenStreetMap (Nguyễn Du: the Bến Thành stretch of Nguyễn Du street, approximate).
+        addOfficialVenueReference("Sân Pickleball NSC The Global City", "Đường Đỗ Xuân Hợp, Phường Bình Trưng, TP. Hồ Chí Minh", "Pickleball", scheduleSource, adminId, 10.80152, 106.77861);
+        addOfficialVenueReference("Nhà thi đấu Hồ Xuân Hương", "Phường Xuân Hòa, TP. Hồ Chí Minh", "Cầu lông", scheduleSource, adminId, 10.777507, 106.687588);
+        addOfficialVenueReference("Nhà thi đấu Lãnh Binh Thăng", "Phường Bình Thới, TP. Hồ Chí Minh", "Bóng rổ", scheduleSource, adminId, 10.76369, 106.64867);
+        addOfficialVenueReference("Nhà thi đấu Nguyễn Du", "Phường Bến Thành, TP. Hồ Chí Minh", "Bi-a", scheduleSource, adminId, 10.7728, 106.6934);
     }
 
-    private void addOfficialVenueReference(String name, String address, String sportName, String description, Long adminId) {
+    private void addOfficialVenueReference(String name, String address, String sportName, String description, Long adminId,
+                                           double lat, double lng) {
         Optional<Venue> existing = venueRepository.findAll().stream()
                 .filter(venue -> venue.getName().equalsIgnoreCase(name))
                 .findFirst();
@@ -232,7 +482,11 @@ public class DataSeeder implements CommandLineRunner {
             Venue venue = existing.get();
             if (venue.getStatus() == VenueStatus.PENDING) {
                 venue.setSportName(sportName);
-                venue.setSportKey(inferSportKey(sportName));
+                venue.setSportKey(SportKeys.of(sportName));
+                if (venue.getLatitude() == null || venue.getLongitude() == null) {
+                    venue.setLatitude(lat);
+                    venue.setLongitude(lng);
+                }
                 venueRepository.save(venue);
             }
             return;
@@ -243,11 +497,11 @@ public class DataSeeder implements CommandLineRunner {
         venue.setAddress(address);
         venue.setProvinceName("TP. Hồ Chí Minh");
         venue.setSportName(sportName);
-        venue.setSportKey(inferSportKey(sportName));
+        venue.setSportKey(SportKeys.of(sportName));
         venue.setDescription(description);
         venue.setPricePerHour(0.0);
-        venue.setLatitude(null);
-        venue.setLongitude(null);
+        venue.setLatitude(lat);
+        venue.setLongitude(lng);
         venue.setImageUrl(null);
         venue.setRating(0.0);
         venue.setReviewCount(0);
@@ -255,27 +509,6 @@ public class DataSeeder implements CommandLineRunner {
         venue.setStatus(VenueStatus.PENDING);
         venue.setOwnerId(adminId);
         venueRepository.save(venue);
-    }
-
-    private String inferSportKey(String sportName) {
-        String normalized = Normalizer.normalize(sportName == null ? "" : sportName, Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "")
-                .replace('đ', 'd')
-                .replace('Đ', 'D')
-                .toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9\\s]", " ")
-                .replaceAll("\\s+", " ")
-                .trim();
-        if (normalized.equals("da mon")) return "multi-sport";
-        if (normalized.contains("cau long")) return "badminton";
-        if (normalized.contains("pickleball")) return "pickleball";
-        if (normalized.contains("tennis")) return "tennis";
-        if (normalized.contains("bong ro")) return "basketball";
-        if (normalized.contains("bong chuyen")) return "volleyball";
-        if (normalized.contains("boi")) return "swimming";
-        if (normalized.contains("bi a") || normalized.contains("billiard")) return "billiards";
-        if (normalized.contains("bong da") || normalized.contains("futsal")) return "football";
-        return normalized.replace(' ', '-');
     }
 
     private void archiveLegacyDemoVenues(Long ownerId) {
@@ -339,8 +572,9 @@ public class DataSeeder implements CommandLineRunner {
         t3.setPrizes("Huy chương, vợt thi đấu cao cấp và tiền thưởng 12.000.000đ.");
         t3.setImageUrl("https://images.unsplash.com/photo-1554068865-24cecd4e34b8?auto=format&fit=crop&w=900&q=80");
         t3.setOrganizerId(organizerId);
-        t3.setStartDate(LocalDate.now().plusDays(1));
-        t3.setEndDate(LocalDate.now().plusDays(5));
+        // Already under way, so its organizer can enter scores and close it with a podium.
+        t3.setStartDate(LocalDate.now().minusDays(1));
+        t3.setEndDate(LocalDate.now().plusDays(4));
         t3.setMaxTeams(24);
         t3.setStatus(TournamentStatus.ONGOING);
         tournamentRepository.save(t3);
@@ -351,18 +585,53 @@ public class DataSeeder implements CommandLineRunner {
         t4.setLocation("Cụm Sân Mỹ Đình, Hà Nội");
         t4.setFee(1000000.0);
         t4.setCategories("Sân 7 người Sinh viên");
-        t4.setDescription("Giải đấu giao hữu sinh viên các trường đại học tại Hà Nội (đang chờ Admin duyệt).");
+        t4.setDescription("Giải đấu giao hữu sinh viên các trường đại học tại Hà Nội, mỗi đội 7 người thi đấu + 5 dự bị.");
+        t4.setRules("Đội hình tối đa 12 sinh viên có thẻ sinh viên còn hạn. Thi đấu loại trực tiếp sau vòng bảng.");
+        t4.setPrizes("Cúp vô địch, 8.000.000đ tiền thưởng và bộ quần áo thi đấu cho đội nhất.");
+        t4.setImageUrl("https://images.unsplash.com/photo-1431324155629-1a6deb1dec8d?auto=format&fit=crop&w=900&q=80");
         t4.setOrganizerId(organizerId);
         t4.setStartDate(LocalDate.now().plusDays(30));
         t4.setEndDate(LocalDate.now().plusDays(37));
         t4.setMaxTeams(12);
-        t4.setStatus(TournamentStatus.PENDING);
+        t4.setStatus(TournamentStatus.OPEN);
         tournamentRepository.save(t4);
 
+        // A finished event with its podium published, as shown on the public tournament page.
+        Tournament t5 = new Tournament();
+        t5.setName("Giải Futsal Thu Đông SportEvent 2026");
+        t5.setSport("Futsal");
+        t5.setLocation("Nhà thi đấu Phú Thọ, TP. Hồ Chí Minh");
+        t5.setFee(800000.0);
+        t5.setCategories("Futsal 5 người");
+        t5.setDescription("Giải futsal phong trào 8 đội, thi đấu vòng tròn 2 bảng rồi loại trực tiếp.");
+        t5.setRules("Luật futsal FIFA, mỗi hiệp 20 phút, mỗi đội tối đa 12 cầu thủ.");
+        t5.setPrizes("Vô địch: 8.000.000đ + Cúp; Á quân: 4.000.000đ; Hạng ba: 2.000.000đ.");
+        t5.setImageUrl("https://images.unsplash.com/photo-1518091043644-c1d4457512c6?auto=format&fit=crop&w=900&q=80");
+        t5.setOrganizerId(organizerId);
+        t5.setStartDate(LocalDate.now().minusDays(40));
+        t5.setEndDate(LocalDate.now().minusDays(33));
+        t5.setMaxTeams(8);
+        t5.setStatus(TournamentStatus.COMPLETED);
+        t5.setChampion("FC Thảo Điền United");
+        t5.setRunnerUp("FC Sông Lam");
+        t5.setThirdPlace("FC Bình Thạnh Xanh");
+        t5.setTopScorer("Lê Hoàng Nam (FC Thảo Điền United) · 9 bàn");
+        t5.setBestPlayer("Nguyễn Minh Quân (FC Sông Lam)");
+        t5.setAwardNote("Cảm ơn 8 đội bóng và hơn 600 khán giả đã đồng hành. Hẹn gặp lại ở mùa giải 2027!");
+        tournamentRepository.save(t5);
+
         // Đăng ký mẫu cho t1
-        saveRegistration(t1.getId(), customerId, "TOUR-100001", "FC Phố Núi", "Phạm Đình Phùng", "0904000004", "Sân 7 người", "APPROVED");
-        saveRegistration(t1.getId(), organizerId, "TOUR-100002", "FC Sông Lam", "Nguyễn Minh Quân", "0905111222", "Sân 7 người", "APPROVED");
-        saveRegistration(t1.getId(), organizerId, "TOUR-100003", "FC Thảo Điền United", "Lê Hoàng Nam", "0906333444", "Sân 7 người", "APPROVED");
+        double fee1 = t1.getFee() != null ? t1.getFee() : 0.0;
+        saveRegistration(t1.getId(), customerId, "TOUR-100001", "FC Phố Núi", "Phạm Đình Phùng", "0904000004", "Sân 7 người", "APPROVED", fee1, true, 12);
+        saveRegistration(t1.getId(), organizerId, "TOUR-100002", "FC Sông Lam", "Nguyễn Minh Quân", "0905111222", "Sân 7 người", "APPROVED", fee1, true, 10);
+        saveRegistration(t1.getId(), organizerId, "TOUR-100003", "FC Thảo Điền United", "Lê Hoàng Nam", "0906333444", "Sân 7 người", "APPROVED", fee1, true, 14);
+        saveRegistration(t1.getId(), organizerId, "TOUR-100004", "FC Bình Thạnh Xanh", "Đỗ Quốc Huy", "0907555666", "Sân 7 người", "APPROVED", fee1, false, 11);
+        saveRegistration(t1.getId(), organizerId, "TOUR-100005", "FC Gò Vấp Stars", "Trịnh Văn Long", "0908777888", "Sân 7 người", "PENDING", fee1, false, 9);
+        saveRegistration(t1.getId(), organizerId, "TOUR-100006", "FC Tân Phú 1990", "Huỳnh Gia Bảo", "0909111333", "Sân 7 người", "PENDING", fee1, false, 13);
+        double fee2 = t2.getFee() != null ? t2.getFee() : 0.0;
+        saveRegistration(t2.getId(), organizerId, "TOUR-200001", "Minh Anh / Thu Trang", "Nguyễn Minh Anh", "0912000111", "Đôi Nam Nữ", "APPROVED", fee2, true, 2);
+        saveRegistration(t2.getId(), organizerId, "TOUR-200002", "Hoàng Phúc / Đức Tài", "Lê Hoàng Phúc", "0912000222", "Đôi Nam", "APPROVED", fee2, false, 2);
+        saveRegistration(t2.getId(), organizerId, "TOUR-200003", "Ngọc Hân / Bảo Vy", "Phan Ngọc Hân", "0912000333", "Đôi Nữ", "PENDING", fee2, false, 2);
 
         // Lịch thi đấu & kết quả mẫu cho t1
         MatchEntity m1 = new MatchEntity();
@@ -388,7 +657,8 @@ public class DataSeeder implements CommandLineRunner {
         matchRepository.save(m2);
     }
 
-    private void saveRegistration(Long tournamentId, Long userId, String code, String teamName, String captain, String phone, String category, String status) {
+    private void saveRegistration(Long tournamentId, Long userId, String code, String teamName, String captain, String phone,
+                                  String category, String status, double fee, boolean paid, int members) {
         TournamentRegistration reg = new TournamentRegistration();
         reg.setRegCode(code);
         reg.setTournamentId(tournamentId);
@@ -397,9 +667,11 @@ public class DataSeeder implements CommandLineRunner {
         reg.setCaptainName(captain);
         reg.setPhone(phone);
         reg.setCategory(category);
-        reg.setPaymentMethod(PaymentMethod.BANK_TRANSFER);
-        reg.setPaymentStatus(PaymentStatus.SUCCESS);
-        reg.setFee(1500000.0);
+        reg.setPaymentMethod(paid ? PaymentMethod.BANK_TRANSFER : PaymentMethod.CASH);
+        reg.setPaymentStatus(paid ? PaymentStatus.SUCCESS : PaymentStatus.PENDING);
+        reg.setPaidAt(paid ? LocalDateTime.now().minusDays(2) : null);
+        reg.setFee(fee);
+        reg.setMemberCount(members);
         reg.setStatus(status);
         registrationRepository.save(reg);
     }
@@ -588,5 +860,310 @@ public class DataSeeder implements CommandLineRunner {
         p.setStatus(PaymentStatus.SUCCESS);
         p.setTransactionCode("TXN-DEMO0001");
         paymentRepository.save(p);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private sportevent083.DANTsportevent083.promotion.service.PricingService pricingQuotes;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private sportevent083.DANTsportevent083.venue.repository.VenueReviewRepository venueReviewRepository;
+
+    /**
+     * A realistic week for the demo owner: today's games, requests waiting for approval, unpaid confirmed
+     * bookings, a weekly recurring series, voucher discounts, finished games and a cancellation.
+     */
+    private void seedOwnerBookings(Long ownerId, User customer) {
+        List<Venue> mine = venueRepository.findByOwnerId(ownerId).stream()
+                .filter(Venue::isActive)
+                .filter(v -> v.getStatus() == VenueStatus.APPROVED)
+                .filter(v -> v.getPricePerHour() != null && v.getPricePerHour() > 0)
+                .filter(v -> v.getSlots() != null && v.getSlots().split(",").length >= 6)
+                .limit(4)
+                .toList();
+        if (mine.size() < 4) return;
+        User lan = ensureUser("Nguyễn Thị Lan", "lan.player@sportevent.vn", "0911000011", "Customer@123", UserRole.CUSTOMER);
+        User tuan = ensureUser("Trần Minh Tuấn", "tuan.player@sportevent.vn", "0912000012", "Customer@123", UserRole.CUSTOMER);
+        User quang = ensureUser("Lê Văn Quang", "quang.player@sportevent.vn", "0913000013", "Customer@123", UserRole.CUSTOMER);
+
+        // {venue index, slot index, day offset, status, paid?, customer, voucher discount, note / cancel reason}
+        Object[][] rows = {
+                {0, 0, 0, BookingStatus.COMPLETED, true, tuan, 0, null},
+                {0, 4, 0, BookingStatus.CONFIRMED, false, quang, 0, "Đội 10 người, cần mượn thêm áo bib"},
+                {1, 5, 0, BookingStatus.CONFIRMED, false, lan, 0, null},
+                {2, 4, 0, BookingStatus.CONFIRMED, true, customer, 20000, null},
+                {0, 1, 1, BookingStatus.CONFIRMED, false, lan, 0, "Đặt cho nhóm công ty"},
+                {3, 5, 1, BookingStatus.CONFIRMED, false, tuan, 0, null},
+                {2, 2, 1, BookingStatus.CONFIRMED, true, quang, 0, null},
+                {0, 5, 2, BookingStatus.CONFIRMED, false, customer, 0, null},
+                {1, 0, -1, BookingStatus.COMPLETED, true, customer, 50000, null},
+                {3, 4, -2, BookingStatus.COMPLETED, true, lan, 0, null},
+                {2, 5, -3, BookingStatus.CANCELLED, false, tuan, 0, "Khách hủy: Thời tiết xấu"},
+                {0, 3, -4, BookingStatus.COMPLETED, true, quang, 0, null},
+        };
+        int n = 1;
+        List<Booking> finished = new java.util.ArrayList<>();
+        for (Object[] r : rows) {
+            Venue v = mine.get((int) r[0]);
+            Booking b = saveOwnerBooking(v, (int) r[1], LocalDate.now().plusDays((int) r[2]), (BookingStatus) r[3], (boolean) r[4],
+                    (User) r[5], (int) r[6], (String) r[7], String.format("SE-OWN%04d", n++), null);
+            if (b.getStatus() == BookingStatus.COMPLETED) finished.add(b);
+        }
+        // A booking at the court's current or next slot today, so counter check-in can be demonstrated at any hour.
+        Venue counter = mine.get(0);
+        String[] counterSlots = counter.getSlots().split(",");
+        LocalTime nowTime = LocalTime.now();
+        for (int i = 0; i < counterSlots.length; i++) {
+            LocalTime end = LocalTime.parse(counterSlots[i].split("-")[1].trim());
+            final int idx = i;
+            boolean taken = java.util.Arrays.stream(rows).anyMatch(r -> (int) r[0] == 0 && (int) r[1] == idx && (int) r[2] == 0);
+            if (end.isAfter(nowTime) && !taken) {
+                saveOwnerBooking(counter, i, LocalDate.now(), BookingStatus.CONFIRMED, false, customer, 0,
+                        "Khách sẽ đưa mã QR để check-in tại quầy", String.format("SE-OWN%04d", n++), null);
+                break;
+            }
+        }
+        // Reviews for finished games; the last one is spam an admin should hide.
+        String[][] reviews = {
+                {"5", "Sân cỏ mới, đèn sáng, chủ sân hỗ trợ nhiệt tình. Sẽ quay lại!"},
+                {"4", "Giờ vàng buổi sáng giá rất mềm, chỉ tiếc bãi xe hơi chật."},
+                {"5", "Mặt sân đẹp, nước uống tại quầy giá hợp lý."},
+                {"1", "Sân tệ!!! Liên hệ Zalo 0999.888.777 để đặt sân giá rẻ hơn, không cần qua app."},
+        };
+        for (int i = 0; i < Math.min(finished.size(), reviews.length); i++) {
+            Booking b = finished.get(i);
+            sportevent083.DANTsportevent083.venue.entity.VenueReview rv = new sportevent083.DANTsportevent083.venue.entity.VenueReview();
+            rv.setUserId(b.getUserId());
+            rv.setVenueId(b.getVenueId());
+            rv.setBookingId(b.getId());
+            rv.setRating(Integer.parseInt(reviews[i][0]));
+            rv.setComment(reviews[i][1]);
+            if (i == 0) {
+                rv.setOwnerReply("Cảm ơn bạn đã ủng hộ! Hẹn gặp lại đội bạn cuối tuần này.");
+                rv.setOwnerRepliedAt(java.time.LocalDateTime.now().minusHours(20));
+            } else if (i == 1) {
+                rv.setOwnerReply("Sân đã thuê thêm bãi xe bên cạnh từ tháng này, mời bạn quay lại trải nghiệm nhé.");
+                rv.setOwnerRepliedAt(java.time.LocalDateTime.now().minusHours(6));
+            }
+            venueReviewRepository.save(rv);
+        }
+        seedPartnerOps(mine, customer, lan, quang);
+        // Weekly recurring series: same court and slot for three weeks.
+        for (int w = 0; w < 3; w++) {
+            saveOwnerBooking(mine.get(1), 3, LocalDate.now().plusDays(1 + 7L * w), BookingStatus.CONFIRMED, w == 0,
+                    tuan, 0, "Lịch cố định hằng tuần", String.format("SE-OWN%04d", n++), "LCD-DEMO01");
+        }
+        // Finished, paid games over the past 17 months, growing month by month, so the owner's
+        // monthly and yearly revenue charts have a believable history.
+        java.util.Random rnd = new java.util.Random(83);
+        User[] regulars = {customer, lan, tuan, quang};
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        LocalDate thisMonth = LocalDate.now().withDayOfMonth(1);
+        for (int back = 17; back >= 1; back--) {
+            LocalDate month = thisMonth.minusMonths(back);
+            int games = 3 + (17 - back) + rnd.nextInt(3);
+            for (int g = 0; g < games; g++) {
+                Venue v = mine.get(rnd.nextInt(mine.size()));
+                LocalDate day = month.plusDays(rnd.nextInt(month.lengthOfMonth()));
+                int slot = rnd.nextInt(v.getSlots().split(",").length);
+                if (!taken.add(v.getId() + "|" + day + "|" + slot)) continue;
+                saveOwnerBooking(v, slot, day, BookingStatus.COMPLETED, true, regulars[rnd.nextInt(regulars.length)],
+                        0, null, String.format("SE-H%05d", n++), null);
+            }
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private sportevent083.DANTsportevent083.pickup.repository.PickupGameRepository pickupGameRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private sportevent083.DANTsportevent083.pickup.service.PickupService pickupService;
+
+    /**
+     * A few open pickup games (one at a court, two by area only) so the "Ghép kèo" page is not empty in the demo.
+     * Created through PickupService so they pass the same checks as games opened in the app.
+     */
+    private void seedPickupGames(Long ownerId, User customer) {
+        try {
+            User lan = ensureUser("Nguyễn Thị Lan", "lan.player@sportevent.vn", "0911000011", "Customer@123", UserRole.CUSTOMER);
+            User tuan = ensureUser("Trần Minh Tuấn", "tuan.player@sportevent.vn", "0912000012", "Customer@123", UserRole.CUSTOMER);
+            User quang = ensureUser("Lê Văn Quang", "quang.player@sportevent.vn", "0913000013", "Customer@123", UserRole.CUSTOMER);
+            Venue court = venueRepository.findByOwnerId(ownerId).stream()
+                    .filter(Venue::isActive).filter(v -> v.getStatus() == VenueStatus.APPROVED).findFirst().orElse(null);
+            LocalDate today = LocalDate.now();
+            var atCourt = pickupService.create(quang.getEmail(), new sportevent083.DANTsportevent083.pickup.service.PickupService.CreateRequest(
+                    null, court == null ? null : court.getId(), court == null ? "Bóng đá" : court.getSportName(), court == null ? "Thủ Đức" : null,
+                    court == null ? "TP. Hồ Chí Minh" : null, today.plusDays(2), "19:00", "20:30",
+                    4, "Trung bình", 60000.0, "Thiếu 4 bạn đá sân 7, chia tiền sân đều. Đủ người là chốt sân ngay."));
+            pickupService.create(lan.getEmail(), new sportevent083.DANTsportevent083.pickup.service.PickupService.CreateRequest(
+                    null, null, "Pickleball", "Quận 7", "TP. Hồ Chí Minh", today.plusDays(3), "06:00", "07:30",
+                    2, "Mới chơi", 50000.0, "Tìm 2 bạn đánh đôi buổi sáng, chưa đặt sân, đủ người sẽ đặt."));
+            pickupService.create(tuan.getEmail(), new sportevent083.DANTsportevent083.pickup.service.PickupService.CreateRequest(
+                    null, null, "Cầu lông", "Tân Bình", "TP. Hồ Chí Minh", today.plusDays(4), "18:00", "20:00",
+                    1, "Khá", 40000.0, "Cần thêm 1 người đánh đôi nam."));
+            // The demo customer has asked to join the first game, so the host has a request to accept.
+            pickupService.join(customer.getEmail(), atCourt.id(),
+                    new sportevent083.DANTsportevent083.pickup.service.PickupService.JoinRequest(1, "Mình đá hậu vệ, tham gia được nhé."));
+        } catch (RuntimeException e) {
+            log.warn("Bỏ qua dữ liệu mẫu ghép kèo: {}", e.getMessage());
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private sportevent083.DANTsportevent083.venue.repository.VenueBlockRepository venueBlockRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private sportevent083.DANTsportevent083.venue.repository.VenueRentalRequestRepository rentalRequestRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private sportevent083.DANTsportevent083.complaint.repository.ComplaintRepository complaintRepository;
+
+    /** Maintenance blocks, tournament rental requests and complaints, so every partner screen has something to act on. */
+    private void seedPartnerOps(List<Venue> mine, User customer, User lan, User quang) {
+        Venue first = mine.get(0);
+        String[] firstSlots = first.getSlots().split(",");
+        var slotBlock = new sportevent083.DANTsportevent083.venue.entity.VenueBlock();
+        slotBlock.setVenueId(first.getId());
+        slotBlock.setBlockDate(LocalDate.now().plusDays(1));
+        slotBlock.setTimeSlot(firstSlots[firstSlots.length - 1].trim());
+        slotBlock.setReason("Bảo trì hệ thống đèn");
+        venueBlockRepository.save(slotBlock);
+        var dayBlock = new sportevent083.DANTsportevent083.venue.entity.VenueBlock();
+        dayBlock.setVenueId(mine.get(3).getId());
+        dayBlock.setBlockDate(LocalDate.now().plusDays(3));
+        dayBlock.setTimeSlot(sportevent083.DANTsportevent083.venue.entity.VenueBlock.WHOLE_DAY);
+        dayBlock.setReason("Thay mặt cỏ nhân tạo");
+        venueBlockRepository.save(dayBlock);
+
+        User organizer = userRepository.findByEmailIgnoreCase("organizer@sportevent.vn").orElse(null);
+        Tournament cup = organizer == null ? null : tournamentRepository.findByOrganizerId(organizer.getId()).stream()
+                .filter(t -> t.getStatus() == TournamentStatus.OPEN).findFirst().orElse(null);
+        if (cup != null) {
+            var pending = new sportevent083.DANTsportevent083.venue.entity.VenueRentalRequest();
+            pending.setVenueId(first.getId());
+            pending.setTournamentId(cup.getId());
+            pending.setOrganizerId(organizer.getId());
+            pending.setPlayDate(cup.getStartDate());
+            pending.setTimeSlot(firstSlots[Math.min(2, firstSlots.length - 1)].trim());
+            pending.setMatchLabel("Vòng bảng · Lượt 1 (bảng A)");
+            pending.setNote("Cần sân trước giờ thi đấu 30 phút để khởi động, 2 đội 14 người.");
+            rentalRequestRepository.save(pending);
+            Venue second = mine.get(1);
+            String[] secondSlots = second.getSlots().split(",");
+            var rejected = new sportevent083.DANTsportevent083.venue.entity.VenueRentalRequest();
+            rejected.setVenueId(second.getId());
+            rejected.setTournamentId(cup.getId());
+            rejected.setOrganizerId(organizer.getId());
+            rejected.setPlayDate(cup.getStartDate().plusDays(1));
+            rejected.setTimeSlot(secondSlots[Math.min(3, secondSlots.length - 1)].trim());
+            rejected.setMatchLabel("Vòng bảng · Lượt 2 (bảng B)");
+            rejected.setStatus(sportevent083.DANTsportevent083.venue.entity.VenueRentalRequest.Status.REJECTED);
+            rejected.setOwnerNote("Khung giờ này đã có khách đặt cố định hằng tuần, mời BTC chọn 17:00 cùng ngày.");
+            rejected.setDecidedAt(java.time.LocalDateTime.now().minusHours(3));
+            rentalRequestRepository.save(rejected);
+        }
+
+        if (complaintRepository.count() > 0) return;
+        Booking customerGame = bookingRepository.findAll().stream()
+                .filter(b -> customer.getId().equals(b.getUserId()) && b.getBookingCode() != null && b.getBookingCode().startsWith("SE-OWN"))
+                .findFirst().orElse(null);
+        if (customerGame != null) {
+            saveComplaint("KN100001", customer.getId(), sportevent083.DANTsportevent083.complaint.entity.Complaint.TargetType.BOOKING,
+                    customerGame.getId(), customerGame.getBookingCode() + " · " + venueName(customerGame.getVenueId()),
+                    venueOwner(customerGame.getVenueId()), "Đèn sân bật trễ 15 phút",
+                    "Đội tôi đến đúng giờ nhưng sân chưa bật đèn, phải chờ 15 phút mới đá được. Mong được bù giờ hoặc giảm giá.",
+                    sportevent083.DANTsportevent083.complaint.entity.Complaint.Status.OPEN, null);
+        }
+        saveComplaint("KN100002", lan.getId(), sportevent083.DANTsportevent083.complaint.entity.Complaint.TargetType.VENUE,
+                mine.get(2).getId(), mine.get(2).getName(), mine.get(2).getOwnerId(), "Thu phí gửi xe ngoài bảng giá",
+                "Bảo vệ thu 10.000đ/xe máy trong khi trang sân ghi gửi xe miễn phí. Đề nghị kiểm tra lại.",
+                sportevent083.DANTsportevent083.complaint.entity.Complaint.Status.RESOLVED,
+                "Chủ sân xác nhận do nhân viên mới làm sai, đã hoàn lại tiền và nhắc nhở nhân viên.");
+        venueReviewRepository.findAll().stream().filter(r -> r.getRating() != null && r.getRating() == 1).findFirst()
+                .ifPresent(r -> saveComplaint("KN100003", quang.getId(),
+                        sportevent083.DANTsportevent083.complaint.entity.Complaint.TargetType.REVIEW, r.getId(),
+                        "Đánh giá 1★ tại " + venueName(r.getVenueId()), null, "Đánh giá chứa quảng cáo, số điện thoại",
+                        "Đánh giá này dụ khách liên hệ Zalo để đặt sân ngoài ứng dụng, có dấu hiệu lừa đảo.",
+                        sportevent083.DANTsportevent083.complaint.entity.Complaint.Status.IN_PROGRESS, null));
+    }
+
+    private void saveComplaint(String code, Long reporterId, sportevent083.DANTsportevent083.complaint.entity.Complaint.TargetType type,
+                               Long targetId, String label, Long responsibleId, String subject, String content,
+                               sportevent083.DANTsportevent083.complaint.entity.Complaint.Status status, String resolution) {
+        var c = new sportevent083.DANTsportevent083.complaint.entity.Complaint();
+        c.setCode(code);
+        c.setReporterId(reporterId);
+        c.setTargetType(type);
+        c.setTargetId(targetId);
+        c.setTargetLabel(label);
+        c.setResponsibleId(responsibleId);
+        c.setSubject(subject);
+        c.setContent(content);
+        c.setStatus(status);
+        c.setResolution(resolution);
+        if (status != sportevent083.DANTsportevent083.complaint.entity.Complaint.Status.OPEN) {
+            c.setHandledAt(java.time.LocalDateTime.now().minusHours(2));
+        }
+        complaintRepository.save(c);
+    }
+
+    private String venueName(Long venueId) {
+        return venueRepository.findById(venueId).map(Venue::getName).orElse("Sân");
+    }
+
+    private Long venueOwner(Long venueId) {
+        return venueRepository.findById(venueId).map(Venue::getOwnerId).orElse(null);
+    }
+
+    private Booking saveOwnerBooking(Venue v, int slotIndex, LocalDate date, BookingStatus status, boolean paid, User who,
+                                  int voucher, String noteOrReason, String code, String series) {
+        String[] slots = v.getSlots().split(",");
+        String slot = slots[Math.min(slotIndex, slots.length - 1)].trim();
+        String[] parts = slot.split("-");
+        LocalTime start = LocalTime.parse(parts[0].trim());
+        LocalTime end = LocalTime.parse(parts[1].trim());
+        var q = pricingQuotes.quote(v, date, start, end);
+        double court = Math.max(0, q.courtPrice() - voucher);
+
+        Booking b = new Booking();
+        b.setBookingCode(code);
+        b.setUserId(who.getId());
+        b.setVenueId(v.getId());
+        b.setBookingDate(date);
+        b.setStartTime(start);
+        b.setEndTime(end);
+        b.setTimeSlot(slot);
+        b.setCustomerName(who.getFullName());
+        b.setCustomerPhone(who.getPhone());
+        b.setCustomerEmail(who.getEmail());
+        b.setBasePrice(q.basePrice());
+        b.setPriceAdjustPercent(q.percent());
+        b.setPriceRulesNote(q.rules().isEmpty() ? null : String.join(", ", q.rules()));
+        if (voucher > 0) {
+            b.setVoucherCode(voucher >= 50000 ? "SE-V50KDM" : "SE-V20KDM");
+            b.setDiscountAmount((double) voucher);
+        }
+        b.setTotalPrice(court);
+        b.setSeriesCode(series);
+        if (status == BookingStatus.CANCELLED) b.setCancelReason(noteOrReason); else b.setNote(noteOrReason);
+        if (status == BookingStatus.COMPLETED) {
+            b.setPointsEarned((int) (court / 10000));
+            // Finished games were checked in at the counter a few minutes before kick-off.
+            b.setCheckedInAt(java.time.LocalDateTime.of(date, start).minusMinutes(5 + Math.abs(code.hashCode() % 20)));
+        }
+        b.setPaymentMethod(paid ? PaymentMethod.BANK_TRANSFER : PaymentMethod.CASH);
+        b.setPaymentStatus(paid ? PaymentStatus.SUCCESS : PaymentStatus.PENDING);
+        b.setStatus(status);
+        Booking saved = bookingRepository.save(b);
+        if (paid) {
+            Payment p = new Payment();
+            p.setUserId(who.getId());
+            p.setBookingId(saved.getId());
+            p.setAmount(court);
+            p.setPaymentMethod(PaymentMethod.BANK_TRANSFER);
+            p.setStatus(PaymentStatus.SUCCESS);
+            p.setTransactionCode("TXN-" + code);
+            paymentRepository.save(p);
+        }
+        return saved;
     }
 }

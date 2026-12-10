@@ -20,9 +20,23 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     List<Booking> findByVenueId(Long venueId);
 
+    java.util.Optional<Booking> findByBookingCodeIgnoreCase(String bookingCode);
+
+    long countByUserIdAndStatus(Long userId, BookingStatus status);
+
+    List<Booking> findByStatusAndBookingDateLessThanEqual(BookingStatus status, LocalDate date);
+
+    List<Booking> findByStatusAndBookingDate(BookingStatus status, LocalDate date);
+
+    List<Booking> findByStatus(BookingStatus status);
+
+    List<Booking> findBySeriesCode(String seriesCode);
+
     List<Booking> findByVenueIdInOrderByCreatedAtDesc(List<Long> venueIds);
 
     List<Booking> findByVenueIdAndBookingDateAndStatusNot(Long venueId, LocalDate bookingDate, BookingStatus statusToExclude);
+
+    List<Booking> findByBookingDateAndStatusNot(LocalDate bookingDate, BookingStatus statusToExclude);
 
     boolean existsByVenueIdAndBookingDateAndStatusNotAndStartTimeLessThanAndEndTimeGreaterThan(
             Long venueId,

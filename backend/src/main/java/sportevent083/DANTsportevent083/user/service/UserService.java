@@ -56,18 +56,15 @@ public class UserService {
         user.setPhone(cleanPhone);
 
         if (user.getRole() == UserRole.OWNER
-                && (request.businessName() != null || request.businessAddress() != null || request.taxCode() != null)) {
+                && (request.businessName() != null || request.businessAddress() != null)) {
             String businessName = request.businessName() == null ? user.getBusinessName() : clean(request.businessName());
             String businessAddress = request.businessAddress() == null ? user.getBusinessAddress() : clean(request.businessAddress());
-            String taxCode = request.taxCode() == null ? user.getTaxCode() : clean(request.taxCode());
             boolean changed = !Objects.equals(user.getBusinessName(), businessName)
-                    || !Objects.equals(user.getBusinessAddress(), businessAddress)
-                    || !Objects.equals(user.getTaxCode(), taxCode);
+                    || !Objects.equals(user.getBusinessAddress(), businessAddress);
             user.setBusinessName(businessName);
             user.setBusinessAddress(businessAddress);
-            user.setTaxCode(taxCode);
             if (changed || user.getOwnerVerificationStatus() == OwnerVerificationStatus.REJECTED) {
-                boolean complete = businessName != null && businessAddress != null && taxCode != null;
+                boolean complete = businessName != null && businessAddress != null;
                 user.setOwnerVerificationStatus(complete ? OwnerVerificationStatus.PENDING : OwnerVerificationStatus.NOT_SUBMITTED);
                 user.setOwnerVerificationNote(null);
             }
@@ -87,6 +84,27 @@ public class UserService {
 
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         userRepository.save(user);
+    }
+
+    /** Owner/organizer bank account for VietQR deposits. Checked and normalised (name in capitals, no accents). */
+    @Transactional
+    public UserResponse updateBankAccount(String email, String bin, String accountNo, String accountName) {
+        User user = findUserByEmail(email);
+        if (user.getRole() != UserRole.OWNER && user.getRole() != UserRole.ORGANIZER && user.getRole() != UserRole.ADMIN) {
+            throw new SecurityException("Chỉ chủ sân hoặc ban tổ chức mới khai báo tài khoản nhận tiền.");
+        }
+        boolean clear = (bin == null || bin.isBlank()) && (accountNo == null || accountNo.isBlank()) && (accountName == null || accountName.isBlank());
+        if (clear) {
+            user.setBankBin(null);
+            user.setBankAccountNo(null);
+            user.setBankAccountName(null);
+        } else {
+            String[] acc = sportevent083.DANTsportevent083.payment.service.VietQr.cleanAccount(bin, accountNo, accountName);
+            user.setBankBin(acc[0]);
+            user.setBankAccountNo(acc[1]);
+            user.setBankAccountName(acc[2]);
+        }
+        return UserResponse.from(userRepository.save(user));
     }
 
     private User findUserByEmail(String email) {

@@ -13,6 +13,6 @@ public record SportRequest(
         String description
 ) {
     public static SportResponse from(Sport sport) {
-        return new SportResponse(sport.getId(), sport.getName(), sport.getDescription());
+        return SportResponse.from(sport);
     }
 }

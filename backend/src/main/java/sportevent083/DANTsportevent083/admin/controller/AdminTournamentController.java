@@ -23,11 +23,6 @@ public class AdminTournamentController {
         return ResponseEntity.ok(tournamentService.getAllTournaments());
     }
 
-    @GetMapping("/pending")
-    public ResponseEntity<List<TournamentResponse>> getPendingTournaments() {
-        return ResponseEntity.ok(tournamentService.getPendingTournaments());
-    }
-
     @PutMapping("/{id}/status")
     public ResponseEntity<String> updateTournamentStatus(@PathVariable Long id, @RequestBody ApprovalRequestDTO request) {
         tournamentService.updateTournamentStatus(id, request.getStatus(), request.getReason());

@@ -1,216 +1,137 @@
-import React, { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
-import { Mail, Lock, User, Phone, ArrowLeft, Volleyball, Shield } from "lucide-react";
-import { API_BASE_URL } from "../../services/api";
+import { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff, Lock, Mail, Phone, UserRound } from 'lucide-react';
+import AuthLayout, { PasswordStrength } from './AuthLayout';
+import GoogleSignIn from '../../components/GoogleSignIn';
+import { Alert, Button, Field, useToast } from '../../components/ui';
+import { useAuth } from '../../context/AuthContext';
+import { http } from '../../services/http';
+
+const PHONE_RE = /^[0-9+() .-]{8,20}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validate(form) {
+  const errors = {};
+  if (!form.fullName.trim()) errors.fullName = 'Vui lòng nhập họ tên.';
+  if (!EMAIL_RE.test(form.email.trim())) errors.email = 'Email không hợp lệ.';
+  if (form.phone && !PHONE_RE.test(form.phone.trim())) errors.phone = 'Số điện thoại không hợp lệ.';
+  if (form.password.length < 6 || form.password.length > 72) errors.password = 'Mật khẩu cần từ 6 đến 72 ký tự.';
+  if (form.confirm !== form.password) errors.confirm = 'Mật khẩu xác nhận chưa khớp.';
+  if (!form.agree) errors.agree = 'Bạn cần đồng ý với điều khoản sử dụng.';
+  return errors;
+}
 
 export default function RegisterPage() {
   const navigate = useNavigate();
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phoneNumber, setPhoneNumber] = useState("");
-  const [role, setRole] = useState("CUSTOMER");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const { login } = useAuth();
+  const toast = useToast();
+  const [form, setForm] = useState({ fullName: '', email: '', phone: '', password: '', confirm: '', agree: false });
+  const [touched, setTouched] = useState({});
+  const [showPassword, setShowPassword] = useState(false);
+  const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleRegister = async (e) => {
-    e.preventDefault();
-    setError("");
-    setSuccess("");
+  const errors = useMemo(() => validate(form), [form]);
+  const show = (key) => (touched[key] || touched.submit) && errors[key];
+  const update = (key) => (event) => {
+    const value = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
+    setForm((f) => ({ ...f, [key]: value }));
+    setServerError('');
+  };
+  const blur = (key) => () => setTouched((t) => ({ ...t, [key]: true }));
 
-    if (password.length < 6) {
-      setError("Mật khẩu phải có ít nhất 6 ký tự!");
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setError("Mật khẩu xác nhận không trùng khớp!");
-      return;
-    }
-
+  const submit = async (event) => {
+    event.preventDefault();
+    setTouched((t) => ({ ...t, submit: true }));
+    if (Object.keys(errors).length || loading) return;
     setLoading(true);
-
-    const userCreateRequest = {
-      fullName,
-      email,
-      phone: phoneNumber,
-      password,
-      role,
-    };
-
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(userCreateRequest),
-      });
-
-      const data = await response.json();
-
-      if (response.status === 201 || response.ok) {
-        if (data.token) {
-          localStorage.setItem("token", data.token);
-          if (data.role) localStorage.setItem("role", data.role);
-          localStorage.setItem("user", JSON.stringify({
-            id: data.userId,
-            userId: data.userId,
-            fullName: data.fullName,
-            email: data.email,
-            role: data.role,
-          }));
-        }
-
-        setSuccess("Tạo tài khoản thành công! Đang chuyển hướng...");
-        setTimeout(() => {
-          if (data.role === "OWNER") navigate("/owner/dashboard");
-          else if (data.role === "ORGANIZER") navigate("/organizer/dashboard");
-          else navigate("/");
-        }, 900);
-      } else {
-        setError(data.message || "Đăng ký thất bại. Vui lòng kiểm tra lại dữ liệu!");
-      }
+      const data = await http.post('/auth/register', {
+        fullName: form.fullName.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        password: form.password,
+      }, { auth: false });
+      login(data);
+      toast.success('Tạo tài khoản thành công!', 'Chào mừng bạn đến với SportEvent.');
+      navigate('/', { replace: true });
     } catch (err) {
-      console.error("Lỗi đăng ký:", err);
-      setError("Không thể kết nối tới máy chủ. Vui lòng thử lại sau.");
+      setServerError(err.message);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{ backgroundColor: '#090d16', minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '20px', fontFamily: 'var(--se-font)', color: '#f8fafc' }}>
-      <div style={{ backgroundColor: '#111827', border: '1px solid #1f2937', borderRadius: '24px', maxWidth: '460px', width: '100%', padding: '36px', boxShadow: '0 25px 50px rgba(0,0,0,0.5)', position: 'relative' }}>
-        <button onClick={() => navigate("/")} style={{ position: 'absolute', top: '24px', left: '24px', background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: '600' }}>
-          <ArrowLeft size={16} /> Trang chủ
-        </button>
+    <AuthLayout
+      title="Tạo tài khoản"
+      subtitle="Miễn phí, chỉ mất một phút."
+      aside={{ title: 'Cộng đồng thể thao phong trào trong tầm tay.', text: 'Chủ sân nhận lịch tự động, ban tổ chức quản lý giải đấu, người chơi tìm sân và đồng đội nhanh hơn.' }}
+    >
+      <form onSubmit={submit} className="stack" style={{ '--stack-gap': '15px' }} noValidate>
+        <Alert tone="danger">{serverError}</Alert>
 
-        <div style={{ textAlign: 'center', marginTop: '10px', marginBottom: '20px' }}>
-          <div style={{ width: '48px', height: '48px', borderRadius: '12px', backgroundColor: '#10b981', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#fff', marginBottom: '10px' }}>
-            <Volleyball size={26} />
+        <Field label="Họ và tên" htmlFor="fullName" error={show('fullName')}>
+          <div className="control-wrap">
+            <UserRound size={18} />
+            <input id="fullName" className="control" autoComplete="name" placeholder="Nguyễn Văn A" value={form.fullName} onChange={update('fullName')} onBlur={blur('fullName')} aria-invalid={Boolean(show('fullName')) || undefined} />
           </div>
-          <span style={{ display: 'block', fontSize: '11px', fontWeight: '800', color: '#10b981', textTransform: 'uppercase', letterSpacing: '1px' }}>Tham gia SportEvent</span>
-          <h2 style={{ fontSize: '22px', fontWeight: '900', color: '#fff', margin: '4px 0 0 0' }}>Tạo tài khoản mới</h2>
+        </Field>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+          <Field label="Email" htmlFor="email" error={show('email')}>
+            <div className="control-wrap">
+              <Mail size={18} />
+              <input id="email" className="control" type="email" autoComplete="email" placeholder="ban@email.com" value={form.email} onChange={update('email')} onBlur={blur('email')} aria-invalid={Boolean(show('email')) || undefined} />
+            </div>
+          </Field>
+          <Field label="Số điện thoại" htmlFor="phone" error={show('phone')} hint="Không bắt buộc">
+            <div className="control-wrap">
+              <Phone size={18} />
+              <input id="phone" className="control" type="tel" autoComplete="tel" placeholder="0987 654 321" value={form.phone} onChange={update('phone')} onBlur={blur('phone')} aria-invalid={Boolean(show('phone')) || undefined} />
+            </div>
+          </Field>
         </div>
 
-        {error && (
-          <div style={{ backgroundColor: 'rgba(239,68,68,0.15)', border: '1px solid #ef4444', color: '#fca5a5', padding: '10px 14px', borderRadius: '10px', fontSize: '13px', marginBottom: '16px', textAlign: 'center' }}>
-            {error}
+        <Field label="Mật khẩu" htmlFor="password" error={show('password')}>
+          <div className="control-wrap">
+            <Lock size={18} />
+            <input id="password" className="control" type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder="Tối thiểu 6 ký tự" value={form.password} onChange={update('password')} onBlur={blur('password')} style={{ paddingRight: 46 }} aria-invalid={Boolean(show('password')) || undefined} />
+            <button type="button" className="control-action" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}>
+              {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+            </button>
           </div>
-        )}
+          <PasswordStrength value={form.password} />
+        </Field>
 
-        {success && (
-          <div style={{ backgroundColor: 'rgba(16,185,129,0.15)', border: '1px solid #10b981', color: '#34d399', padding: '10px 14px', borderRadius: '10px', fontSize: '13px', marginBottom: '16px', textAlign: 'center' }}>
-            {success}
+        <Field label="Nhập lại mật khẩu" htmlFor="confirm" error={show('confirm')}>
+          <div className="control-wrap">
+            <Lock size={18} />
+            <input id="confirm" className="control" type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder="Nhập lại mật khẩu" value={form.confirm} onChange={update('confirm')} onBlur={blur('confirm')} aria-invalid={Boolean(show('confirm')) || undefined} />
           </div>
-        )}
+        </Field>
 
-        <form onSubmit={handleRegister} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>HỌ VÀ TÊN</label>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <User size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <input
-                type="text"
-                placeholder="Nguyễn Văn A"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '11px 11px 11px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
-                required
-              />
-            </div>
-          </div>
+        <label className="row" style={{ alignItems: 'flex-start', fontSize: 13.5, color: 'var(--ink-2)', cursor: 'pointer' }}>
+          <input type="checkbox" checked={form.agree} onChange={update('agree')} style={{ marginTop: 3, accentColor: 'var(--brand-600)', width: 16, height: 16 }} />
+          <span>Tôi đồng ý với điều khoản sử dụng và chính sách bảo mật của SportEvent.</span>
+        </label>
+        {show('agree') && <span className="field-error" style={{ marginTop: -8 }}>{errors.agree}</span>}
 
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>EMAIL</label>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <Mail size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <input
-                type="email"
-                placeholder="user@gmail.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '11px 11px 11px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
-                required
-              />
-            </div>
-          </div>
+        <Button type="submit" size="lg" block loading={loading}>{loading ? 'Đang tạo tài khoản...' : 'Tạo tài khoản'}</Button>
+        <GoogleSignIn text="signup_with" onError={setServerError} onSuccess={(data) => {
+          login(data);
+          toast.success('Đăng nhập bằng Google thành công!', 'Chào mừng bạn đến với SportEvent.');
+          navigate('/', { replace: true });
+        }} />
+      </form>
 
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>SỐ ĐIỆN THOẠI</label>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <Phone size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <input
-                type="tel"
-                placeholder="0987654321"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '11px 11px 11px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>LOẠI TÀI KHOẢN</label>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <Shield size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '11px 11px 11px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
-              >
-                <option value="CUSTOMER">Khách hàng (Đặt sân, tham gia giải, mua sắm)</option>
-                <option value="OWNER">Chủ sân thể thao (Đăng & quản lý cơ sở sân)</option>
-                <option value="ORGANIZER">Ban tổ chức (Tạo & điều hành giải đấu)</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>MẬT KHẨU (Tối thiểu 6 ký tự)</label>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <Lock size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <input
-                type="password"
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '11px 11px 11px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
-                required
-              />
-            </div>
-          </div>
-
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: '800', color: '#9ca3af', marginBottom: '4px' }}>XÁC NHẬN MẬT KHẨU</label>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <Lock size={18} color="#6b7280" style={{ position: 'absolute', left: '12px' }} />
-              <input
-                type="password"
-                placeholder="••••••••"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                style={{ width: '100%', backgroundColor: '#1f2937', border: '1px solid #374151', padding: '11px 11px 11px 40px', borderRadius: '10px', color: '#fff', fontSize: '13px', outline: 'none' }}
-                required
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            style={{ width: '100%', backgroundColor: '#10b981', color: '#fff', border: 'none', padding: '13px', borderRadius: '12px', fontWeight: '800', fontSize: '14px', cursor: 'pointer', marginTop: '6px', boxShadow: '0 4px 15px rgba(16,185,129,0.3)', opacity: loading ? 0.7 : 1 }}
-          >
-            {loading ? "Đang tạo tài khoản..." : "Tạo tài khoản"}
-          </button>
-        </form>
-
-        <div style={{ textAlign: 'center', marginTop: '20px', fontSize: '13px', color: '#9ca3af' }}>
-          Đã có tài khoản? <Link to="/login" style={{ color: '#10b981', fontWeight: '700', textDecoration: 'none' }}>Đăng nhập</Link>
-        </div>
+      <div className="alert alert-info" style={{ marginTop: 18 }}>
+        <span>Bạn là <strong>chủ sân</strong> hoặc <strong>ban tổ chức giải</strong>? Hãy tạo tài khoản trước, sau đó gửi yêu cầu tại mục <strong>Trở thành đối tác</strong>. Quản trị viên sẽ xét duyệt và cấp quyền.</span>
       </div>
-    </div>
+
+      <p className="muted" style={{ marginTop: 18, textAlign: 'center', fontSize: 14 }}>
+        Đã có tài khoản? <Link to="/login" className="text-brand" style={{ fontWeight: 700 }}>Đăng nhập</Link>
+      </p>
+    </AuthLayout>
   );
 }

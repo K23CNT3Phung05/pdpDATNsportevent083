@@ -32,8 +32,20 @@ public record TournamentResponse(
         TournamentStatus status,
         String rejectionReason,
         List<RegisteredTeamSummary> registeredTeamsList,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        Awards awards
 ) {
+    /** Podium and individual awards; null until the organizer publishes them. */
+    public record Awards(String champion, String runnerUp, String thirdPlace, String topScorer,
+                         String bestPlayer, String note) {
+        public static Awards of(Tournament t) {
+            if (t.getChampion() == null && t.getRunnerUp() == null && t.getThirdPlace() == null
+                    && t.getTopScorer() == null && t.getBestPlayer() == null) return null;
+            return new Awards(t.getChampion(), t.getRunnerUp(), t.getThirdPlace(), t.getTopScorer(),
+                    t.getBestPlayer(), t.getAwardNote());
+        }
+    }
+
     public record RegisteredTeamSummary(
             Long id,
             String regCode,
@@ -95,7 +107,8 @@ public record TournamentResponse(
                 tournament.getStatus(),
                 tournament.getRejectionReason(),
                 teams != null ? teams : List.of(),
-                tournament.getCreatedAt()
+                tournament.getCreatedAt(),
+                Awards.of(tournament)
         );
     }
 }

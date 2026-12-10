@@ -3,17 +3,20 @@ package sportevent083.DANTsportevent083.config;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 
-/** Forwards browser routes to the React entry point in the packaged demo. */
+/**
+ * Forwards browser routes (up to three path segments, no file extension, not under /api)
+ * to the React entry point, so new frontend pages work without editing this list.
+ */
 @Controller
 public class SpaController {
 
+    private static final String SEGMENT = "[^\\.]*";
+
     @GetMapping({
-            "/", "/login", "/register", "/profile", "/my-bookings",
-            "/venues", "/venues/{id}",
-            "/tournaments", "/tournaments/{id}",
-            "/shop", "/news",
-            "/owner/dashboard", "/organizer/dashboard",
-            "/admin", "/admin/{section}"
+            "/",
+            "/{first:^(?!api$)" + SEGMENT + "}",
+            "/{first:^(?!api$)" + SEGMENT + "}/{second:" + SEGMENT + "}",
+            "/{first:^(?!api$)" + SEGMENT + "}/{second:" + SEGMENT + "}/{third:" + SEGMENT + "}"
     })
     public String forwardToApp() {
         return "forward:/index.html";

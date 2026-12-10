@@ -62,12 +62,12 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- H2 lets the app start locally without a MySQL server. -->
+        <!-- H2 chỉ dùng cho kiểm thử tự động; ứng dụng chạy bằng MySQL. -->
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
             <version>2.3.232</version>
-            <scope>runtime</scope>
+            <scope>test</scope>
         </dependency>
 
         <!-- Lombok -->

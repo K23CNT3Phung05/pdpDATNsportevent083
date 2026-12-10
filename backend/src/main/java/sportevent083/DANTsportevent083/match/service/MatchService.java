@@ -26,9 +26,12 @@ public class MatchService {
     private final TeamRepository teamRepository;
     private final TournamentRepository tournamentRepository;
     private final UserRepository userRepository;
+    private final sportevent083.DANTsportevent083.tournament.repository.TournamentRegistrationRepository registrationRepository;
 
     public MatchService(MatchRepository matchRepository, TeamRepository teamRepository,
-                        TournamentRepository tournamentRepository, UserRepository userRepository) {
+                        TournamentRepository tournamentRepository, UserRepository userRepository,
+                        sportevent083.DANTsportevent083.tournament.repository.TournamentRegistrationRepository registrationRepository) {
+        this.registrationRepository = registrationRepository;
         this.matchRepository = matchRepository;
         this.teamRepository = teamRepository;
         this.tournamentRepository = tournamentRepository;
@@ -112,6 +115,81 @@ public class MatchService {
         match.setStatus(status);
 
         return MatchResponse.from(matchRepository.save(match));
+    }
+
+    @Transactional
+    public void deleteMatch(Long matchId, String actorEmail) {
+        MatchEntity match = matchRepository.findById(matchId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy trận đấu với ID: " + matchId));
+        requireTournamentManager(match.getTournamentId(), actorEmail);
+        matchRepository.delete(match);
+    }
+
+    /**
+     * Round-robin fixtures for every approved team that has no match yet against each opponent.
+     * Matches are spread from {@code firstKickoff}, {@code perDay} per day, {@code minutesApart} apart.
+     */
+    @Transactional
+    public List<MatchResponse> generateRoundRobin(Long tournamentId, String actorEmail, java.time.LocalDateTime firstKickoff,
+                                                  int perDay, int minutesApart, String location) {
+        Tournament tournament = requireTournamentManager(tournamentId, actorEmail);
+        if (tournament.getStatus() == TournamentStatus.CANCELLED || tournament.getStatus() == TournamentStatus.COMPLETED) {
+            throw new IllegalStateException("Không thể xếp lịch cho giải đã kết thúc hoặc bị hủy.");
+        }
+        List<String> teams = registrationRepository.findByTournamentIdOrderByCreatedAtDesc(tournamentId).stream()
+                .filter(r -> "APPROVED".equalsIgnoreCase(r.getStatus()))
+                .map(r -> r.getTeamName().trim())
+                .distinct()
+                .sorted()
+                .collect(Collectors.toCollection(java.util.ArrayList::new));
+        if (teams.size() < 2) {
+            throw new IllegalStateException("Cần ít nhất 2 đội đã duyệt để xếp lịch.");
+        }
+        java.util.Set<String> existing = matchRepository.findByTournamentIdOrderByMatchTimeAsc(tournamentId).stream()
+                .map(m -> pairKey(m.getTeam1Name(), m.getTeam2Name()))
+                .collect(Collectors.toSet());
+
+        // Circle method: each round every team plays at most once.
+        if (teams.size() % 2 == 1) teams.add(null);
+        int n = teams.size();
+        int safePerDay = Math.max(1, Math.min(perDay, 12));
+        int gap = Math.max(30, Math.min(minutesApart, 360));
+        java.time.LocalDateTime start = firstKickoff != null ? firstKickoff
+                : tournament.getStartDate().atTime(8, 0);
+        String where = location != null && !location.isBlank() ? location.trim()
+                : (tournament.getLocation() != null ? tournament.getLocation() : "Sân mặc định");
+
+        List<MatchEntity> created = new java.util.ArrayList<>();
+        int slot = 0;
+        for (int round = 0; round < n - 1; round++) {
+            for (int i = 0; i < n / 2; i++) {
+                String a = teams.get(i);
+                String b = teams.get(n - 1 - i);
+                if (a == null || b == null || existing.contains(pairKey(a, b))) continue;
+                MatchEntity m = new MatchEntity();
+                m.setTournamentId(tournamentId);
+                m.setRoundName("Vòng " + (round + 1));
+                m.setTeam1Name(round % 2 == 0 ? a : b);
+                m.setTeam2Name(round % 2 == 0 ? b : a);
+                m.setMatchTime(start.plusDays(slot / safePerDay).plusMinutes((long) (slot % safePerDay) * gap));
+                m.setLocation(where);
+                m.setStatus("SCHEDULED");
+                created.add(m);
+                existing.add(pairKey(a, b));
+                slot++;
+            }
+            teams.add(1, teams.remove(n - 1));
+        }
+        if (created.isEmpty()) {
+            throw new IllegalStateException("Các đội đã có đủ lịch gặp nhau, không cần xếp thêm.");
+        }
+        return matchRepository.saveAll(created).stream().map(MatchResponse::from).toList();
+    }
+
+    private static String pairKey(String a, String b) {
+        String x = a == null ? "" : a.trim().toLowerCase();
+        String y = b == null ? "" : b.trim().toLowerCase();
+        return x.compareTo(y) < 0 ? x + "|" + y : y + "|" + x;
     }
 
     private Tournament requireTournamentManager(Long tournamentId, String actorEmail) {

@@ -1,91 +1,120 @@
-import React from 'react';
-import { Navigate, Routes, Route } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
 
 import ProtectedRoute from './components/ProtectedRoute';
-
-// Public Pages
-import HomePage from './pages/public/HomePage';
-import VenuesPage from './pages/public/VenuesPage';
-import VenueDetailPage from './pages/public/VenueDetailPage';
-import TournamentsPage from './pages/public/TournamentsPage';
-import TournamentDetailPage from './pages/public/TournamentDetailPage';
-import NewsPage from './pages/public/NewsPage';
-import ShopPage from './pages/public/ShopPage';
-import NotFoundPage from './pages/public/NotFoundPage';
-
-// Auth Pages
-import LoginPage from './pages/auth/LoginPage';
-import RegisterPage from './pages/auth/RegisterPage';
-
-// Role Dashboards
-import CustomerDashboardPage from './pages/roles/CustomerDashboardPage';
-import OwnerDashboardPage from './pages/roles/OwnerDashboardPage';
-import OrganizerDashboardPage from './pages/roles/OrganizerDashboardPage';
-
-// Admin Layout & Pages
-import MainLayout from './layouts/MainLayout';
+import AppEffects from './components/AppEffects';
+import { PageLoader } from './components/ui';
 import PublicLayout from './layouts/PublicLayout';
-import AdminDashboardPage from './pages/admin/AdminDashboardPage';
-import AdminUsersPage from './pages/admin/AdminUsersPage';
-import AdminVenuesPage from './pages/admin/AdminVenuesPage';
-import AdminTournamentsPage from './pages/admin/AdminTournamentsPage';
-import AdminManagementPage from './pages/admin/AdminManagementPage';
 
-function App() {
+// Pages are loaded on demand so the first screen downloads only what it needs.
+const HomePage = lazy(() => import('./pages/public/HomePage'));
+const VenuesPage = lazy(() => import('./pages/public/VenuesPage'));
+const VenueDetailPage = lazy(() => import('./pages/public/VenueDetailPage'));
+const TournamentsPage = lazy(() => import('./pages/public/TournamentsPage'));
+const TournamentDetailPage = lazy(() => import('./pages/public/TournamentDetailPage'));
+const NewsPage = lazy(() => import('./pages/public/NewsPage'));
+const NewsDetailPage = lazy(() => import('./pages/public/NewsDetailPage'));
+const ShopPage = lazy(() => import('./pages/public/ShopPage'));
+const PickupPage = lazy(() => import('./pages/public/PickupPage'));
+const NotFoundPage = lazy(() => import('./pages/public/NotFoundPage'));
+const VnPayReturnPage = lazy(() => import('./pages/public/VnPayReturnPage'));
+
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage'));
+
+const CustomerDashboardPage = lazy(() => import('./pages/roles/CustomerDashboardPage'));
+const OrganizerDashboardPage = lazy(() => import('./pages/roles/OrganizerDashboardPage'));
+const PartnerRequestPage = lazy(() => import('./pages/roles/PartnerRequestPage'));
+const RewardsPage = lazy(() => import('./pages/roles/RewardsPage'));
+
+const OwnerLayout = lazy(() => import('./pages/owner/OwnerLayout'));
+const OwnerOverviewPage = lazy(() => import('./pages/owner/OwnerOverviewPage'));
+const OwnerSchedulePage = lazy(() => import('./pages/owner/OwnerSchedulePage'));
+const OwnerBookingsPage = lazy(() => import('./pages/owner/OwnerBookingsPage'));
+const OwnerVenuesPage = lazy(() => import('./pages/owner/OwnerVenuesPage'));
+const OwnerVenueDetailPage = lazy(() => import('./pages/owner/OwnerVenueDetailPage'));
+const OwnerRevenuePage = lazy(() => import('./pages/owner/OwnerRevenuePage'));
+const OwnerOrdersPage = lazy(() => import('./pages/owner/OwnerOrdersPage'));
+const OwnerProfilePage = lazy(() => import('./pages/owner/OwnerProfilePage'));
+const OwnerRentalsPage = lazy(() => import('./pages/owner/OwnerRentalsPage'));
+const OwnerFeedbackPage = lazy(() => import('./pages/owner/OwnerFeedbackPage'));
+const OwnerCheckInPage = lazy(() => import('./pages/owner/OwnerCheckInPage'));
+const OwnerProductsPage = lazy(() => import('./pages/owner/OwnerProductsPage'));
+
+const MainLayout = lazy(() => import('./layouts/MainLayout'));
+const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage'));
+const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage'));
+const AdminRoleRequestsPage = lazy(() => import('./pages/admin/AdminRoleRequestsPage'));
+const AdminVenuesPage = lazy(() => import('./pages/admin/AdminVenuesPage'));
+const AdminTournamentsPage = lazy(() => import('./pages/admin/AdminTournamentsPage'));
+const AdminReviewsPage = lazy(() => import('./pages/admin/AdminReviewsPage'));
+const AdminManagementPage = lazy(() => import('./pages/admin/AdminManagementPage'));
+const AdminComplaintsPage = lazy(() => import('./pages/admin/AdminComplaintsPage'));
+const AdminAccountPage = lazy(() => import('./pages/admin/AdminAccountPage'));
+
+export default function App() {
   return (
-    <Routes>
-      {/* 1. Trang chủ và các trang công khai */}
-      <Route path="/" element={<HomePage />} />
-      <Route element={<PublicLayout />}>
-        <Route path="/venues" element={<VenuesPage />} />
-        <Route path="/venues/:id" element={<VenueDetailPage />} />
-        <Route path="/tournaments" element={<TournamentsPage />} />
-        <Route path="/tournaments/:id" element={<TournamentDetailPage />} />
-        <Route path="/shop" element={<ShopPage />} />
-        <Route path="/news" element={<NewsPage />} />
-        <Route
-          path="/profile"
-          element={<ProtectedRoute><CustomerDashboardPage /></ProtectedRoute>}
-        />
-        <Route
-          path="/my-bookings"
-          element={<ProtectedRoute><CustomerDashboardPage /></ProtectedRoute>}
-        />
-        <Route
-          path="/owner/dashboard"
-          element={<ProtectedRoute allowedRoles={['OWNER', 'ADMIN']}><OwnerDashboardPage /></ProtectedRoute>}
-        />
-        <Route
-          path="/organizer/dashboard"
-          element={<ProtectedRoute allowedRoles={['ORGANIZER', 'ADMIN']}><OrganizerDashboardPage /></ProtectedRoute>}
-        />
-      </Route>
+    <>
+      <AppEffects />
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          <Route element={<PublicLayout />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/venues" element={<VenuesPage />} />
+            <Route path="/venues/:id" element={<VenueDetailPage />} />
+            <Route path="/tournaments" element={<TournamentsPage />} />
+            <Route path="/tournaments/:id" element={<TournamentDetailPage />} />
+            <Route path="/shop" element={<ProtectedRoute optional blockedRoles={['ORGANIZER']}><ShopPage /></ProtectedRoute>} />
+            <Route path="/ghep-keo" element={<PickupPage />} />
+            <Route path="/news" element={<NewsPage />} />
+            <Route path="/payment/vnpay-return" element={<VnPayReturnPage />} />
+            <Route path="/news/:id" element={<NewsDetailPage />} />
+            <Route path="/profile" element={<ProtectedRoute><CustomerDashboardPage /></ProtectedRoute>} />
+            <Route path="/my-bookings" element={<ProtectedRoute><CustomerDashboardPage /></ProtectedRoute>} />
+            <Route path="/partner" element={<ProtectedRoute><PartnerRequestPage /></ProtectedRoute>} />
+            <Route path="/rewards" element={<ProtectedRoute><RewardsPage /></ProtectedRoute>} />
+            <Route path="/organizer/dashboard" element={<ProtectedRoute allowedRoles={['ORGANIZER', 'ADMIN']}><OrganizerDashboardPage /></ProtectedRoute>} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
 
-      {/* 2. Trang xác thực tài khoản */}
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 
-      {/* 4. Khu vực Quản trị Admin */}
-      <Route
-        path="/admin"
-        element={
-          <ProtectedRoute allowedRoles={['ADMIN']}>
-            <MainLayout />
-          </ProtectedRoute>
-        }
-      >
-        <Route index element={<Navigate to="dashboard" replace />} />
-        <Route path="dashboard" element={<AdminDashboardPage />} />
-        <Route path="users" element={<AdminUsersPage />} />
-        <Route path="venues" element={<AdminVenuesPage />} />
-        <Route path="tournaments" element={<AdminTournamentsPage />} />
-        <Route path="management" element={<AdminManagementPage />} />
-      </Route>
+          {/* Court owners get their own workspace: only their courts, schedule, prices, counter and revenue. */}
+          <Route path="/owner" element={<ProtectedRoute allowedRoles={['OWNER']}><OwnerLayout /></ProtectedRoute>}>
+            <Route index element={<Navigate to="dashboard" replace />} />
+            <Route path="dashboard" element={<OwnerOverviewPage />} />
+            <Route path="schedule" element={<OwnerSchedulePage />} />
+            <Route path="check-in" element={<OwnerCheckInPage />} />
+            <Route path="bookings" element={<OwnerBookingsPage />} />
+            <Route path="venues" element={<OwnerVenuesPage />} />
+            <Route path="venues/:venueId" element={<OwnerVenueDetailPage />} />
+            <Route path="revenue" element={<OwnerRevenuePage />} />
+            <Route path="products" element={<OwnerProductsPage />} />
+            <Route path="orders" element={<OwnerOrdersPage />} />
+            <Route path="profile" element={<OwnerProfilePage />} />
+            <Route path="rentals" element={<OwnerRentalsPage />} />
+            <Route path="feedback" element={<OwnerFeedbackPage />} />
+            <Route path="*" element={<Navigate to="/owner/dashboard" replace />} />
+          </Route>
 
-      {/* 5. Trang 404 Not Found */}
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+          <Route path="/admin" element={<ProtectedRoute allowedRoles={['ADMIN']}><MainLayout /></ProtectedRoute>}>
+            <Route index element={<Navigate to="dashboard" replace />} />
+            <Route path="dashboard" element={<AdminDashboardPage />} />
+            <Route path="role-requests" element={<AdminRoleRequestsPage />} />
+            <Route path="users" element={<AdminUsersPage />} />
+            <Route path="venues" element={<AdminVenuesPage />} />
+            <Route path="tournaments" element={<AdminTournamentsPage />} />
+            <Route path="reviews" element={<AdminReviewsPage />} />
+            <Route path="complaints" element={<AdminComplaintsPage />} />
+            <Route path="management" element={<AdminManagementPage />} />
+            <Route path="account" element={<AdminAccountPage />} />
+            <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
+          </Route>
+        </Routes>
+      </Suspense>
+    </>
   );
 }
-
-export default App;

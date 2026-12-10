@@ -1,0 +1,104 @@
+/* Admin workspace shell (sidebar, top bar). Pages inside it use the design system in global.css. */
+
+:root {
+  --se-ink: #0b1a30;
+  --se-line: #e8e4db;
+  --se-brand: #16305a;
+}
+
+.admin-shell { min-height: 100vh; display: flex; color: var(--se-ink); background: #f5f4f0; }
+.admin-sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 110;
+  width: 256px;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 16px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.18) transparent;
+  color: #e6ebf3;
+  background: linear-gradient(175deg, #102549 0%, #0b1a30 60%, #071224 100%);
+  box-shadow: 12px 0 40px rgba(11, 26, 48, 0.12);
+}
+.admin-brand { display: flex; align-items: center; gap: 11px; padding: 3px 8px 27px; color: #fff; font-family: var(--font-display); font-size: 20px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; }
+.admin-brand small { display: block; margin-top: 3px; color: #d9b26a; font-family: var(--font-body, inherit); font-size: 9px; font-weight: 700; letter-spacing: 1.6px; }
+.admin-brand-mark { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid rgba(217,178,106,.45); border-radius: 10px; color: #0b1a30; background: linear-gradient(135deg, #e6c486, #c99a45); }
+.admin-nav-label { padding: 14px 11px 9px; color: #7d8da6; font-size: 9px; font-weight: 800; letter-spacing: 1.6px; text-transform: uppercase; }
+.admin-nav { display: grid; gap: 4px; }
+.admin-sidebar::-webkit-scrollbar { width: 6px; }
+.admin-sidebar::-webkit-scrollbar-thumb { border-radius: 6px; background: rgba(255,255,255,.18); }
+.admin-nav-link { flex-shrink: 0; min-height: 42px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border: 1px solid transparent; border-radius: 10px; color: #b4c0d3; font-size: 12.5px; font-weight: 600; transition: color 180ms ease, background 180ms ease, border-color 180ms ease; }
+.admin-nav-link:hover { color: #fff; border-color: rgba(255,255,255,.08); background: rgba(255,255,255,.06); }
+.admin-nav-link.is-active { border-color: rgba(217,178,106,.35); color: #fff; background: linear-gradient(100deg, rgba(217,178,106,.2), rgba(217,178,106,.05)); box-shadow: inset 3px 0 #d9b26a; }
+.admin-nav-link.is-active svg { color: #d9b26a; }
+.admin-sidebar-bottom { display: grid; gap: 8px; margin-top: auto; }
+.admin-back-link,
+.admin-logout { min-height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; color: #d2dae6; background: rgba(255,255,255,.04); font-size: 12px; font-weight: 700; text-align: left; cursor: pointer; }
+.admin-back-link:hover { color: #fff; border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.08); }
+.admin-logout { border-color: rgba(255,140,120,.3); color: #ffd3c9; background: rgba(255,130,100,.08); }
+.admin-logout:hover { color: #fff; background: rgba(255,130,100,.18); }
+.admin-sidebar-caption { margin-top: 8px; padding: 15px 10px 3px; border-top: 1px solid rgba(255,255,255,.1); color: #6f7f98; font-size: 9px; }
+.admin-workspace { width: calc(100% - 256px); min-height: 100vh; margin-left: 256px; }
+.admin-topbar { position: sticky; top: 0; z-index: 50; min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 clamp(20px, 3vw, 42px); border-bottom: 1px solid #e8e4db; background: rgba(255,255,255,.94); backdrop-filter: blur(8px); }
+.admin-breadcrumb { display: flex; align-items: center; gap: 10px; color: #8b93a1; font-size: 12px; }
+.admin-breadcrumb strong { color: #0b1a30; font-weight: 750; }
+.admin-user-chip { display: flex; align-items: center; gap: 10px; }
+.admin-user-chip > span:last-child { display: grid; gap: 3px; }
+.admin-user-chip strong { color: #0b1a30; font-size: 12px; }
+.admin-user-chip small { color: #8a6420; font-size: 10px; font-weight: 700; }
+.admin-user-avatar { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid #d8d2c5; border-radius: 10px; color: #16305a; background: #faf4e7; }
+.admin-user-avatar:hover { border-color: #c99a45; }
+.admin-main { min-height: calc(100vh - 68px); padding: clamp(20px, 3vw, 40px); }
+.admin-main h1 { color: #0b1a30; letter-spacing: .2px; }
+.admin-main input:not([type="checkbox"]), .admin-main select, .admin-main textarea { border-color: #d8d2c5; border-radius: 10px; transition: border-color 160ms ease, box-shadow 160ms ease; }
+.admin-main input:focus, .admin-main select:focus, .admin-main textarea:focus { border-color: #2f4b74; box-shadow: 0 0 0 3px rgba(22, 48, 90, .12); outline: 0; }
+.admin-main table thead tr { color: #384456; background: #f8f6f1; }
+.admin-main table tbody tr { border-color: #efebe3; }
+.admin-main button { transition: transform 160ms ease, filter 160ms ease, box-shadow 160ms ease; }
+.admin-main button:hover { filter: brightness(.97); }
+.admin-mobile-toggle,
+.admin-scrim { display: none; }
+
+/* Tablets and small laptops also get the drawer: a fixed 256px rail left too little room for schedules and tables. */
+@media (max-width: 1024px) {
+  .admin-shell { display: block; padding-top: 56px; }
+  .admin-mobile-toggle { position: fixed; inset: 0 0 auto; z-index: 125; height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border: 0; border-bottom: 1px solid rgba(255,255,255,.08); color: #fff; background: #0b1a30; font-size: 13px; font-weight: 800; text-align: left; cursor: pointer; }
+  .admin-mobile-toggle svg { color: #d9b26a; }
+  .admin-sidebar { top: 56px; bottom: 0; width: min(290px, 86vw); transform: translateX(-105%); transition: transform 220ms ease; }
+  .admin-sidebar.is-open { transform: translateX(0); }
+  .admin-scrim { position: fixed; inset: 56px 0 0; z-index: 100; display: block; border: 0; background: rgba(7, 18, 36, .5); }
+  .admin-workspace { width: 100%; margin: 0; }
+  .admin-topbar { top: 56px; min-height: 60px; padding: 0 16px; }
+  .admin-main { min-height: calc(100vh - 116px); padding: 18px 14px 30px; }
+  /* Only the current page name fits next to the bell; the trail and the user's name wrapped into a jumble. */
+  .admin-breadcrumb { min-width: 0; font-size: 13px; }
+  .admin-breadcrumb > :not(strong) { display: none; }
+  .admin-breadcrumb strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .admin-user-chip > span:last-child { display: none; }
+}
+
+/* Unslop pass: sentence-case labels, quiet active state */
+.admin-nav-label { font-size: 11px; letter-spacing: 0; text-transform: none; color: #8796ad; }
+.admin-brand small { font-size: 10px; letter-spacing: 0; font-weight: 600; }
+.admin-brand-mark { background: #d9b26a; }
+.admin-nav-link.is-active { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.1); box-shadow: inset 2px 0 #d9b26a; }
+.admin-main button:hover { filter: none; }
+.admin-nav-label, .admin-brand small { text-transform: lowercase; }
+.admin-nav-label::first-letter, .admin-brand small::first-letter { text-transform: uppercase; }
+@media (min-width: 701px) and (max-width: 1024px) {
+  .admin-topbar { padding: 0 24px; }
+  .admin-main { padding: 24px 24px 40px; }
+  .admin-breadcrumb > :not(strong) { display: inline; }
+  .admin-user-chip > span:last-child { display: grid; }
+}
+
+/* Crisp: flat navy rail, square-ish controls */
+.admin-sidebar { background: #0b1a30; box-shadow: none; border-right: 1px solid rgba(217,178,106,.18); }
+.admin-nav-link, .admin-back-link, .admin-logout { border-radius: 8px; }
+.admin-brand-mark, .admin-user-avatar { border-radius: 8px; }
+.admin-topbar { background: #fff; backdrop-filter: none; }
+.admin-main input:not([type="checkbox"]), .admin-main select, .admin-main textarea { border-radius: 8px; }
+.admin-main table thead tr { background: #f7f5f0; }

@@ -19,6 +19,12 @@ public record OrderCreateRequest(
 
         @Size(max = 20, message = "Số điện thoại không hợp lệ")
         String phone,
-        PaymentMethod paymentMethod
+        PaymentMethod paymentMethod,
+        /** Optional: the customer's booking at this venue, so the counter brings the order to that court. */
+        Long serveBookingId,
+        /** True when the customer collects at the counter: no court is picked automatically. */
+        Boolean pickupAtCounter,
+        @Size(max = 200, message = "Ghi chú giao hàng tối đa 200 ký tự")
+        String deliveryNote
 ) {
 }

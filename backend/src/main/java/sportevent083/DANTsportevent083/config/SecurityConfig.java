@@ -53,30 +53,35 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/", "/error").permitAll()
-                        .requestMatchers(HttpMethod.GET,
-                                "/index.html", "/favicon.ico", "/assets/**",
-                                "/login", "/register", "/profile", "/my-bookings",
-                                "/venues", "/venues/*",
-                                "/tournaments", "/tournaments/*",
-                                "/shop", "/news",
-                                "/owner/dashboard", "/organizer/dashboard",
-                                "/admin", "/admin/*"
-                        ).permitAll()
-                        .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/api/ai/chat", "/api/ai/consult", "/api/ai/status").permitAll()
+                        // Static files and React routes: every GET outside /api serves the SPA; data stays protected under /api.
+                        .requestMatchers(request -> HttpMethod.GET.matches(request.getMethod())
+                                && !request.getRequestURI().startsWith("/api/")).permitAll()
+                        .requestMatchers("/api/auth/**", "/api/health").permitAll()
+                        .requestMatchers("/api/ai/chat", "/api/ai/status").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/sports/**",
                                 "/api/venues",
                                 "/api/venues/{id:\\d+}",
                                 "/api/reviews/venues/*",
                                 "/api/bookings/venue/*/booked-slots",
+                                "/api/pricing/**",
                                 "/api/tournaments",
                                 "/api/tournaments/{id:\\d+}",
                                 "/api/tournaments/{id:\\d+}/standings",
                                 "/api/matches/tournament/*",
                                 "/api/shop/products/**",
-                                "/api/news/**"
+                                "/api/news/**",
+                                "/api/files/images/*",
+                                "/api/public/site",
+                                "/api/pickups",
+                                "/api/pickups/{id:\\d+}",
+                                "/api/pickups/levels",
+                                "/api/payments/vnpay/status",
+                                "/api/payments/vnpay/ipn",
+                                "/api/payments/vnpay/return"
                         ).permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/bookings/*/deposit/**", "/api/bookings/*/refunded").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers("/api/uploads/**").hasAnyRole("OWNER", "ADMIN", "ORGANIZER")
                         .requestMatchers(HttpMethod.GET, "/api/tournaments/*/registrations")
                         .hasAnyRole("ORGANIZER", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/matches")
@@ -85,10 +90,14 @@ public class SecurityConfig {
                         .hasRole("ADMIN")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/sports/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/sports/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/sports/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/news/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/news/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/news/**").hasRole("ADMIN")
-                        .requestMatchers("/api/shop/owner/**").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers("/api/shop/owner/**", "/api/owner/**").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers("/api/organizer/**").hasRole("ORGANIZER")
+                        .requestMatchers(HttpMethod.PUT, "/api/tournaments/*/awards").hasAnyRole("ORGANIZER", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/shop/products/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/shop/products/**", "/api/shop/orders/*/status").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/shop/products/**").hasRole("ADMIN")
@@ -108,6 +117,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/tournaments/registrations/*/payment-status").hasAnyRole("ORGANIZER", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/matches/**").hasAnyRole("ORGANIZER", "ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/matches/**").hasAnyRole("ORGANIZER", "ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/matches/**").hasAnyRole("ORGANIZER", "ADMIN")
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(tokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)

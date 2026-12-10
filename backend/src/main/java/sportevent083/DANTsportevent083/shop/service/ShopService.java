@@ -22,8 +22,14 @@ import sportevent083.DANTsportevent083.notification.service.NotificationService;
 import sportevent083.DANTsportevent083.payment.entity.PaymentMethod;
 import sportevent083.DANTsportevent083.payment.entity.PaymentStatus;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import sportevent083.DANTsportevent083.booking.entity.Booking;
+import sportevent083.DANTsportevent083.booking.entity.BookingStatus;
+import sportevent083.DANTsportevent083.booking.repository.BookingRepository;
 import java.util.stream.Collectors;
 
 @Service
@@ -34,13 +40,45 @@ public class ShopService {
     private final UserRepository userRepository;
     private final VenueRepository venueRepository;
     private final NotificationService notificationService;
+    private final BookingRepository bookingRepository;
 
-    public ShopService(ProductRepository productRepository, OrderRepository orderRepository, UserRepository userRepository, VenueRepository venueRepository, NotificationService notificationService) {
+    public ShopService(ProductRepository productRepository, OrderRepository orderRepository, UserRepository userRepository, VenueRepository venueRepository, NotificationService notificationService, BookingRepository bookingRepository) {
         this.productRepository = productRepository;
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
         this.venueRepository = venueRepository;
         this.notificationService = notificationService;
+        this.bookingRepository = bookingRepository;
+    }
+
+    /**
+     * The booking a counter order is brought to. An explicit id must be the customer's own live booking at this venue,
+     * today or later. Without one, the customer's booking that is playing now (or the next one today) is used, if any.
+     */
+    private Booking resolveServeBooking(User user, Venue venue, Long requestedId) {
+        LocalDate today = LocalDate.now();
+        if (requestedId != null) {
+            Booking b = bookingRepository.findByIdAndUserIdAndVenueId(requestedId, user.getId(), venue.getId())
+                    .orElseThrow(() -> new IllegalArgumentException("Lịch đặt được chọn không thuộc sân này."));
+            if (b.getStatus() == BookingStatus.CANCELLED) throw new IllegalStateException("Lịch đặt này đã hủy, hãy chọn lịch khác.");
+            if (b.getBookingDate() == null || b.getBookingDate().isBefore(today)) throw new IllegalStateException("Lịch đặt này đã qua.");
+            return b;
+        }
+        LocalTime now = LocalTime.now();
+        return bookingRepository.findByVenueIdAndBookingDateAndStatusNot(venue.getId(), today, BookingStatus.CANCELLED).stream()
+                .filter(b -> user.getId().equals(b.getUserId()) && !b.isWalkInBooking())
+                .filter(b -> b.getEndTime() == null || b.getEndTime().isAfter(now))
+                .min(Comparator.comparing((Booking b) -> b.getStartTime() == null ? LocalTime.MIN : b.getStartTime()))
+                .orElse(null);
+    }
+
+    private static void applyServeBooking(Order order, Booking serve, Venue venue) {
+        if (serve == null) return;
+        order.setServedBookingId(serve.getId());
+        order.setServeDate(serve.getBookingDate());
+        order.setServeSlot(serve.getTimeSlot());
+        order.setCustomerName(serve.getCustomerName());
+        order.setCourtName(venue.courtName(serve.getCourtNo()));
     }
 
     public List<ProductResponse> getAllProducts() {
@@ -127,9 +165,67 @@ public class ShopService {
         if (!owner.getId().equals(product.getOwnerId())) throw new SecurityException("Bạn không có quyền sửa sản phẩm này.");
         Venue venue = requireOwnedVenue(owner, request.venueId());
         applyProduct(product, request);
+        product.setStockReason("ADJUST");
+        product.setStockNote("Sửa số tồn trong thông tin mặt hàng");
         product.setVenueId(venue.getId());
         product.setActive(true);
         return ProductResponse.from(productRepository.save(product), venue.getName());
+    }
+
+    /* ------------------------------------------------------------------ stock slips */
+
+    public record StockSlipRequest(String type, Integer quantity, String note) { }
+
+    public record StockLine(Long id, Long productId, String productName, String type, Integer quantity,
+                            Integer balanceAfter, String note, String actorName, java.time.LocalDateTime createdAt) { }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private sportevent083.DANTsportevent083.shop.repository.StockMovementRepository stockMovementRepository;
+
+    /**
+     * Owner enters a stock slip: IN (goods received, quantity added), OUT (damaged, used, taken out; quantity removed)
+     * or ADJUST (stock count: quantity is the counted stock).
+     */
+    @Transactional
+    public ProductResponse addStockSlip(String ownerEmail, Long productId, StockSlipRequest request) {
+        User owner = requireOwner(ownerEmail);
+        Product product = productRepository.findById(productId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy sản phẩm."));
+        if (!owner.getId().equals(product.getOwnerId())) throw new SecurityException("Bạn không có quyền sửa kho của sản phẩm này.");
+        String type = request.type() == null ? "" : request.type().trim().toUpperCase();
+        Integer qty = request.quantity();
+        if (qty == null || qty < 0 || qty > 100000) throw new IllegalArgumentException("Số lượng không hợp lệ.");
+        int stock = product.getStockQuantity() == null ? 0 : product.getStockQuantity();
+        int next = switch (type) {
+            case "IN" -> { if (qty == 0) throw new IllegalArgumentException("Số lượng nhập phải lớn hơn 0."); yield stock + qty; }
+            case "OUT" -> {
+                if (qty == 0) throw new IllegalArgumentException("Số lượng xuất phải lớn hơn 0.");
+                if (qty > stock) throw new IllegalStateException("Chỉ còn " + stock + " trong kho.");
+                yield stock - qty;
+            }
+            case "ADJUST" -> qty;
+            default -> throw new IllegalArgumentException("Loại phiếu phải là nhập, xuất hoặc kiểm kê.");
+        };
+        if (next == stock) throw new IllegalStateException("Số tồn không thay đổi.");
+        String note = request.note() == null || request.note().isBlank() ? null : request.note().trim();
+        if (note != null && note.length() > 200) note = note.substring(0, 200);
+        product.setStockReason(type);
+        product.setStockNote(note != null ? note : switch (type) { case "IN" -> "Nhập hàng"; case "OUT" -> "Xuất kho"; default -> "Kiểm kê"; });
+        product.setStockQuantity(next);
+        return ProductResponse.from(productRepository.save(product), findVenueName(product.getVenueId()));
+    }
+
+    /** Stock slip lines of the owner's products, newest first (all products, or one). */
+    public List<StockLine> getStockLines(String ownerEmail, Long productId) {
+        User owner = requireOwner(ownerEmail);
+        java.util.Map<Long, String> names = new java.util.HashMap<>();
+        productRepository.findAll().stream().filter(p -> owner.getId().equals(p.getOwnerId())).forEach(p -> names.put(p.getId(), p.getName()));
+        if (productId != null && !names.containsKey(productId)) throw new SecurityException("Bạn không xem được kho của sản phẩm này.");
+        if (names.isEmpty()) return List.of();
+        var lines = productId != null ? stockMovementRepository.findTop200ByProductIdOrderByCreatedAtDescIdDesc(productId)
+                : stockMovementRepository.findTop300ByProductIdInOrderByCreatedAtDescIdDesc(names.keySet());
+        return lines.stream().map(m -> new StockLine(m.getId(), m.getProductId(), names.get(m.getProductId()), m.getType(),
+                m.getQuantity(), m.getBalanceAfter(), m.getNote(), m.getActorName(), m.getCreatedAt())).toList();
     }
 
     @Transactional
@@ -147,7 +243,19 @@ public class ShopService {
                 .filter(order -> order.getProductId() != null)
                 .filter(order -> productRepository.findById(order.getProductId())
                         .map(product -> owner.getId().equals(product.getOwnerId())).orElse(false))
-                .map(OrderResponse::from).toList();
+                .map(this::withCourt).toList();
+    }
+
+    /** Orders saved before courts were recorded on them: show the court and slot of their booking (nothing is saved). */
+    private OrderResponse withCourt(Order order) {
+        OrderResponse r = OrderResponse.from(order);
+        if (order.getCourtName() != null) return r;
+        Long bookingId = order.getServedBookingId() != null ? order.getServedBookingId() : order.getBookingId();
+        if (bookingId == null) return r;
+        return bookingRepository.findById(bookingId)
+                .flatMap(b -> venueRepository.findById(b.getVenueId())
+                        .map(v -> r.withServe(v.courtName(b.getCourtNo()), b.getTimeSlot(), b.getBookingDate(), b.getCustomerName())))
+                .orElse(r);
     }
 
     @Transactional
@@ -189,6 +297,9 @@ public class ShopService {
     public OrderResponse createOrder(String userEmail, OrderCreateRequest request) {
         User user = userRepository.findByEmailIgnoreCase(userEmail.trim())
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông tin người dùng."));
+        if (user.getRole() == sportevent083.DANTsportevent083.user.entity.UserRole.ORGANIZER) {
+            throw new SecurityException("Tài khoản ban tổ chức chỉ quản lý giải đấu, không mua hàng trong cửa hàng.");
+        }
 
         Product product = productRepository.findById(request.productId())
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy sản phẩm với ID: " + request.productId()));
@@ -205,7 +316,7 @@ public class ShopService {
                 throw new IllegalStateException("Quầy sân hiện chưa sẵn sàng nhận đơn.");
             }
             receiveAddress = "Nhận tại sân: " + venue.getName();
-            phone = "";
+            phone = user.getPhone() == null ? "" : user.getPhone();
         } else {
             if (request.shippingAddress() == null || request.shippingAddress().isBlank()) {
                 throw new IllegalArgumentException("Vui lòng nhập địa chỉ giao hàng.");
@@ -217,6 +328,9 @@ public class ShopService {
             }
             receiveAddress = request.shippingAddress().trim();
         }
+
+        Booking serve = venue == null || Boolean.TRUE.equals(request.pickupAtCounter()) ? null : resolveServeBooking(user, venue, request.serveBookingId());
+        String deliveryNote = request.deliveryNote() == null || request.deliveryNote().isBlank() ? null : request.deliveryNote().trim();
 
         if (product.getStockQuantity() < request.quantity()) {
             throw new IllegalStateException("Sản phẩm đã hết hàng hoặc không đủ số lượng trong kho.");
@@ -235,7 +349,10 @@ public class ShopService {
         if (venue != null) {
             order.setVenueId(venue.getId());
             order.setVenueName(venue.getName());
+            applyServeBooking(order, serve, venue);
+            if (order.getCustomerName() == null) order.setCustomerName(user.getFullName());
         }
+        order.setDeliveryNote(deliveryNote);
         order.setProductName(product.getName());
         order.setQuantity(request.quantity());
         order.setUnitPrice(product.getPrice());
@@ -249,7 +366,11 @@ public class ShopService {
         order.setPaymentStatus(PaymentStatus.PENDING);
 
         Order savedOrder = orderRepository.save(order);
-        if (venue != null) notificationService.notifyUser(venue.getOwnerId(), "Đơn quầy mới", user.getFullName() + " đã đặt " + request.quantity() + " × " + product.getName() + ".", "SHOP_ORDER");
+        if (venue != null) {
+            String where = savedOrder.getCourtName() != null && savedOrder.getServeSlot() != null
+                    ? " Mang tới " + savedOrder.getCourtName() + " (" + savedOrder.getServeSlot() + ")." : "";
+            notificationService.notifyUser(venue.getOwnerId(), "Đơn quầy mới", user.getFullName() + " đã đặt " + request.quantity() + " × " + product.getName() + "." + where, "SHOP_ORDER");
+        }
         return OrderResponse.from(savedOrder);
     }
 

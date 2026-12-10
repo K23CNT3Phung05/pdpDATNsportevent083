@@ -96,8 +96,8 @@ public class AdminUserService {
             throw new IllegalArgumentException("Trạng thái xác minh không hợp lệ.");
         }
         if (status == OwnerVerificationStatus.VERIFIED
-                && (blank(user.getBusinessName()) || blank(user.getBusinessAddress()) || blank(user.getTaxCode()))) {
-            throw new IllegalStateException("Chủ sân cần điền tên cơ sở, địa chỉ và mã số thuế trước khi xác minh.");
+                && (blank(user.getBusinessName()) || blank(user.getBusinessAddress()))) {
+            throw new IllegalStateException("Chủ sân cần điền tên cơ sở và địa chỉ trước khi xác minh.");
         }
         if (status == OwnerVerificationStatus.REJECTED && blank(note)) {
             throw new IllegalArgumentException("Vui lòng ghi lý do để chủ sân biết cách bổ sung hồ sơ.");
@@ -115,7 +115,7 @@ public class AdminUserService {
         return new AdminUserResponseDTO(
                 user.getId(), user.getEmail(), user.getFullName(), user.getPhone(),
                 user.getRole(), user.getStatus(), user.getBusinessName(), user.getBusinessAddress(),
-                user.getTaxCode(), user.getOwnerVerificationStatus() != null ? user.getOwnerVerificationStatus() : OwnerVerificationStatus.NOT_SUBMITTED,
+                user.getOwnerVerificationStatus() != null ? user.getOwnerVerificationStatus() : OwnerVerificationStatus.NOT_SUBMITTED,
                 user.getOwnerVerificationNote());
     }
 

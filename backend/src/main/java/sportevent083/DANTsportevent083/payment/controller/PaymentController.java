@@ -17,9 +17,61 @@ import java.util.List;
 public class PaymentController {
 
     private final PaymentService paymentService;
+    private final sportevent083.DANTsportevent083.payment.service.VnPayService vnPayService;
 
-    public PaymentController(PaymentService paymentService) {
+    public PaymentController(PaymentService paymentService,
+                             sportevent083.DANTsportevent083.payment.service.VnPayService vnPayService) {
         this.paymentService = paymentService;
+        this.vnPayService = vnPayService;
+    }
+
+    /* ------------------------------------------------------------------ VNPay */
+
+    /** Whether the web should offer "Pay with VNPay". */
+    @GetMapping("/vnpay/status")
+    public ResponseEntity<java.util.Map<String, Object>> vnPayStatus() {
+        return ResponseEntity.ok(java.util.Map.of("enabled", vnPayService.enabled()));
+    }
+
+    /** Customer: signed VNPay URL for what the booking owes now. Body: {"bookingId": 1}. */
+    @PostMapping("/vnpay/create")
+    public ResponseEntity<java.util.Map<String, String>> vnPayCreate(Authentication authentication,
+                                                                    @RequestBody java.util.Map<String, Long> body,
+                                                                    jakarta.servlet.http.HttpServletRequest request) {
+        String email = requireAuthenticatedUser(authentication);
+        Long bookingId = body == null ? null : body.get("bookingId");
+        if (bookingId == null) throw new IllegalArgumentException("Thiếu lịch đặt cần thanh toán.");
+        String forwarded = request.getHeader("X-Forwarded-For");
+        String ip = forwarded != null && !forwarded.isBlank() ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
+        return ResponseEntity.ok(java.util.Map.of("payUrl", vnPayService.createPaymentUrl(bookingId, email, ip)));
+    }
+
+    /** Browser comes back from VNPay: the web passes the query string on to be checked and recorded. */
+    @GetMapping("/vnpay/return")
+    public ResponseEntity<sportevent083.DANTsportevent083.payment.service.VnPayService.Outcome> vnPayReturn(
+            @RequestParam java.util.Map<String, String> params) {
+        try {
+            return ResponseEntity.ok(vnPayService.handleCallback(params));
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            return ResponseEntity.ok(new sportevent083.DANTsportevent083.payment.service.VnPayService.Outcome(
+                    true, false, false, null, null, 0, "04", e.getMessage()));
+        }
+    }
+
+    /** VNPay server-to-server notification. Answers in VNPay's format: RspCode 00 = recorded or already recorded. */
+    @GetMapping("/vnpay/ipn")
+    public ResponseEntity<java.util.Map<String, String>> vnPayIpn(@RequestParam java.util.Map<String, String> params) {
+        try {
+            var r = vnPayService.handleCallback(params);
+            if (!r.validSignature()) return ResponseEntity.ok(java.util.Map.of("RspCode", "97", "Message", "Invalid signature"));
+            if (r.bookingId() == null) return ResponseEntity.ok(java.util.Map.of("RspCode", "01", "Message", "Order not found"));
+            if (r.paid() && !r.applied()) return ResponseEntity.ok(java.util.Map.of("RspCode", "02", "Message", "Order already confirmed"));
+            return ResponseEntity.ok(java.util.Map.of("RspCode", "00", "Message", "Confirm Success"));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.ok(java.util.Map.of("RspCode", "04", "Message", "Invalid amount"));
+        } catch (Exception e) {
+            return ResponseEntity.ok(java.util.Map.of("RspCode", "99", "Message", "Unknown error"));
+        }
     }
 
     @PostMapping

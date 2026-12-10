@@ -78,6 +78,27 @@ public class Order {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    /** Court the counter should bring the order to, copied from the customer's booking when the order is placed. */
+    @Column(name = "court_name", length = 80)
+    private String courtName;
+
+    /** Time slot of that booking, so staff know when the customer is on the court. */
+    @Column(name = "serve_slot", length = 30)
+    private String serveSlot;
+
+    @Column(name = "serve_date")
+    private java.time.LocalDate serveDate;
+
+    /** Booking the order is delivered to. Unlike bookingId, it does not put the order on that booking's bill. */
+    @Column(name = "served_booking_id")
+    private Long servedBookingId;
+
+    @Column(name = "customer_name", length = 120)
+    private String customerName;
+
+    @Column(name = "delivery_note", length = 200)
+    private String deliveryNote;
+
     public FulfillmentType resolvedFulfillmentType() {
         if (fulfillmentType != null) return fulfillmentType;
         String address = shippingAddress == null ? "" : shippingAddress.toLowerCase(java.util.Locale.ROOT);

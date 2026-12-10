@@ -13,6 +13,4 @@ public interface UserTokenRepository extends JpaRepository<UserToken, Long> {
     Optional<UserToken> findByTokenAndIsRevokedFalse(String token);
 
     List<UserToken> findByUserIdAndIsRevokedFalse(Long userId);
-
-    void deleteByUserId(Long userId);
 }

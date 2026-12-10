@@ -1,364 +1,216 @@
-import React, { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Bike, MapPin, PackageCheck, Store } from "lucide-react";
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Bike, MapPin, PackageCheck, Search, ShoppingBag, Store } from 'lucide-react';
+import { Alert, Button, EmptyState, Field, Modal, Skeleton, formatVnd, useToast } from '../../components/ui';
+import { useAuth } from '../../context/AuthContext';
+import { http } from '../../services/http';
 
-const API = import.meta.env.VITE_API_BASE_URL || "/api";
+const asList = (v) => (Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : []);
+const FALLBACK_IMG = 'https://images.unsplash.com/photo-1517466787929-bc90951d0974?auto=format&fit=crop&w=700&q=80';
+const isOnSite = (p) => p.fulfillmentType === 'ON_SITE';
+const pad = (n) => String(n).padStart(2, '0');
+const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const nowHm = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const MODES = [
+  ['ON_SITE', Store, 'Dùng tại sân', 'Nước, đồ ăn gọi trước — nhận tại quầy của sân'],
+  ['DELIVERY', Bike, 'Giao tận nhà', 'Vợt, bóng, giày và phụ kiện chính hãng'],
+];
 
-const money = (v) => `${Number(v || 0).toLocaleString("vi-VN")}đ`;
-
-const ORDER_STATUS_LABEL = {
-  PENDING: "Chờ xử lý",
-  READY_FOR_PICKUP: "Sẵn sàng nhận tại sân",
-  SHIPPING: "Đang giao hàng",
-  COMPLETED: "Hoàn thành",
-  CANCELLED: "Đã hủy",
-};
-
+/** Shop: on-site counter items (sold by each venue's owner) and home-delivery gear (sold by the platform). */
 export default function ShopPage() {
+  const toast = useToast();
   const navigate = useNavigate();
-  const [products, setProducts] = useState([]);
-  const [myOrders, setMyOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("ALL");
-  const [selectedProduct, setSelectedProduct] = useState(null);
-  const [fulfillmentTab, setFulfillmentTab] = useState("ON_SITE");
-  const [orderForm, setOrderForm] = useState({ quantity: 1, shippingAddress: "", phone: "", paymentMethod: "CASH" });
-  const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const { pathname } = useLocation();
+  const { isAuthenticated, user } = useAuth();
+  const [products, setProducts] = useState(null);
+  const [activeOrders, setActiveOrders] = useState(0);
+  const [mode, setMode] = useState('ON_SITE');
+  const [venue, setVenue] = useState('ALL');
+  const [category, setCategory] = useState('ALL');
+  const [query, setQuery] = useState('');
+  const [buying, setBuying] = useState(null);
+  const [form, setForm] = useState({ quantity: 1, phone: '', shippingAddress: '', paymentMethod: 'CASH', serve: '', deliveryNote: '' });
+  const [myBookings, setMyBookings] = useState([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const token = localStorage.getItem("token");
-  const user = (() => {
-    try { return JSON.parse(localStorage.getItem("user") || "null"); } catch { return null; }
-  })();
-  const isLoggedIn = Boolean(token && user);
-
-  const loadProducts = async () => {
-    try {
-      setLoading(true);
-      const res = await fetch(`${API}/shop/products`);
-      if (res.ok) {
-        const data = await res.json();
-        setProducts(Array.isArray(data) ? data : []);
-      }
-    } catch (err) {
-      console.error("Lỗi tải sản phẩm:", err);
-    } finally {
-      setLoading(false);
-    }
+  const load = () => {
+    http.get('/shop/products', { auth: false }).then((d) => setProducts(asList(d))).catch((e) => { setProducts([]); toast.error('Không tải được sản phẩm', e.message); });
+    if (isAuthenticated) http.get('/shop/my-orders').then((d) => setActiveOrders(asList(d).filter((o) => !['COMPLETED', 'CANCELLED'].includes(o.status)).length)).catch(() => {});
   };
+  useEffect(load, [isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loadMyOrders = async () => {
-    if (!isLoggedIn) return;
-    try {
-      const res = await fetch(`${API}/shop/my-orders`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setMyOrders(Array.isArray(data) ? data : []);
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  useEffect(() => {
-    loadProducts();
-    loadMyOrders();
-  }, []);
-
-  const isOnSiteProduct = (product) => product.fulfillmentType === "ON_SITE"
-    || (!product.fulfillmentType && /đồ ăn|nước|quầy/i.test(product.category || ""));
-  const visibleProducts = products.filter((product) => (fulfillmentTab === "ON_SITE") === isOnSiteProduct(product));
-  const categories = ["ALL", ...Array.from(new Set(visibleProducts.map((p) => p.category).filter(Boolean)))];
-
-  const filtered = visibleProducts.filter((p) => {
-    const matchCat = category === "ALL" || p.category === category;
-    const kw = search.trim().toLowerCase();
-    const matchSearch = !kw || p.name?.toLowerCase().includes(kw) || p.brand?.toLowerCase().includes(kw);
-    return matchCat && matchSearch;
+  const inMode = useMemo(() => (products || []).filter((p) => (mode === 'ON_SITE') === isOnSite(p)), [products, mode]);
+  const venues = useMemo(() => [...new Set(inMode.map((p) => p.venueName).filter(Boolean))], [inMode]);
+  const inVenue = inMode.filter((p) => mode !== 'ON_SITE' || venue === 'ALL' || p.venueName === venue);
+  const categories = [...new Set(inVenue.map((p) => p.category).filter(Boolean))];
+  const shown = inVenue.filter((p) => {
+    const q = query.trim().toLowerCase();
+    return (category === 'ALL' || p.category === category)
+      && (!q || [p.name, p.brand, p.category, p.venueName].some((s) => String(s || '').toLowerCase().includes(q)));
   });
 
-  const handleOpenBuy = (product) => {
-    if (!isLoggedIn) {
-      navigate("/login", { state: { from: "/shop" } });
-      return;
-    }
-    setSelectedProduct(product);
-    setOrderForm({
-      quantity: 1,
-      shippingAddress: "",
-      phone: user?.phone || "",
-      paymentMethod: "CASH",
-    });
-    setError("");
-    setMessage("");
+  const switchMode = (m) => { setMode(m); setVenue('ALL'); setCategory('ALL'); setQuery(''); };
+  const openBuy = (p) => {
+    if (!isAuthenticated) { navigate('/login', { state: { from: pathname } }); return; }
+    setForm({ quantity: 1, phone: user?.phone || '', shippingAddress: '', paymentMethod: 'CASH', serve: '', deliveryNote: '' });
+    setError(''); setBuying(p);
+    if (isOnSite(p)) {
+      // The customer's live bookings at this venue, so the counter can bring the order to the right court.
+      http.get('/bookings/my-bookings').then((d) => {
+        const day = localDay();
+        const list = asList(d)
+          .filter((b) => b.venueId === p.venueId && b.status !== 'CANCELLED' && String(b.bookingDate) >= day)
+          .filter((b) => String(b.bookingDate) > day || String(b.endTime || '99:99').slice(0, 5) > nowHm())
+          .sort((a, b) => `${a.bookingDate} ${a.startTime}`.localeCompare(`${b.bookingDate} ${b.startTime}`))
+          .slice(0, 8);
+        setMyBookings(list);
+        setForm((f) => ({ ...f, serve: list[0] ? String(list[0].id) : 'COUNTER' }));
+      }).catch(() => { setMyBookings([]); setForm((f) => ({ ...f, serve: 'COUNTER' })); });
+    } else setMyBookings([]);
   };
-
-  const handleOrder = async (e) => {
-    e.preventDefault();
-    if (!selectedProduct) return;
+  const qty = Math.max(1, Math.min(Number(form.quantity) || 1, Number(buying?.stockQuantity) || 1));
+  const submit = async () => {
+    const onSite = isOnSite(buying);
+    if (!onSite && (!/^0\d{9}$/.test(form.phone.trim()) || form.shippingAddress.trim().length < 10)) {
+      setError('Nhập số điện thoại 10 số và địa chỉ giao hàng đầy đủ (số nhà, đường, quận/huyện).'); return;
+    }
+    setBusy(true); setError('');
     try {
-      setSubmitting(true);
-      setError("");
-      const res = await fetch(`${API}/shop/orders`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          productId: selectedProduct.id,
-          quantity: Number(orderForm.quantity),
-          shippingAddress: isOnSiteProduct(selectedProduct) ? "" : orderForm.shippingAddress.trim(),
-          phone: isOnSiteProduct(selectedProduct) ? "" : orderForm.phone.trim(),
-          paymentMethod: orderForm.paymentMethod,
-        }),
+      const order = await http.post('/shop/orders', {
+        productId: buying.id, quantity: qty, paymentMethod: form.paymentMethod,
+        shippingAddress: onSite ? '' : form.shippingAddress.trim(), phone: onSite ? '' : form.phone.trim(),
+        ...(onSite ? {
+          pickupAtCounter: form.serve === 'COUNTER' || !form.serve,
+          serveBookingId: form.serve && form.serve !== 'COUNTER' ? Number(form.serve) : null,
+          deliveryNote: form.deliveryNote.trim() || null,
+        } : {}),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.message || "Đặt mua thất bại.");
-      setMessage(`Đặt hàng thành công! Mã đơn: ${data.orderCode || data.id}`);
-      setSelectedProduct(null);
-      await loadProducts();
-      await loadMyOrders();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const confirmReceived = async (order) => {
-    try {
-      const response = await fetch(`${API}/shop/orders/${order.id}/received`, { method: "PUT", headers: { Authorization: `Bearer ${token}` } });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data?.message || "Không xác nhận được đã nhận hàng.");
-      setMessage(`Đã hoàn tất đơn ${order.orderCode || order.id}. Cảm ơn bạn!`);
-      await loadMyOrders();
-    } catch (err) { setError(err.message); }
+      toast.success('Đặt hàng thành công', `Mã đơn ${order?.orderCode || order?.id || ''} — theo dõi trong hồ sơ của bạn.`);
+      setBuying(null); load();
+    } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 py-10 px-4">
-      <div className="max-w-6xl mx-auto space-y-8">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <span className="text-xs font-extrabold tracking-widest uppercase text-teal-600">
-              CỬA HÀNG SPORTEVENT
-            </span>
-            <h1 className="text-3xl font-black text-slate-900 mt-1">Đặt tại sân hoặc giao tận nhà</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">Chọn đúng cách nhận hàng: đồ ăn, nước uống lấy tại quầy sân; dụng cụ thể thao được giao đến địa chỉ của bạn.</p>
-          </div>
-          <div className="flex gap-3">
-            <Link to="/" className="px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 hover:border-teal-500">
-              ← Trang chủ
-            </Link>
-            {isLoggedIn && (
-              <Link to="/profile" className="px-4 py-2 bg-teal-600 text-white rounded-xl text-sm font-semibold hover:bg-teal-700">
-                Hồ sơ & Đơn hàng
-              </Link>
-            )}
-          </div>
+    <section className="container page stack" style={{ '--stack-gap': '22px' }}>
+      <div className="row-between" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <div>
+          <span className="eyebrow-tag">Cửa hàng SportEvent</span>
+          <h1 className="h2" style={{ marginTop: 6 }}>Gọi món tại sân hoặc mua đồ giao tận nhà</h1>
+          <p className="muted" style={{ fontSize: 14.5, maxWidth: 640 }}>Đồ ăn, nước uống do quầy của từng sân bán — đặt trước, đến sân là có. Dụng cụ thể thao do SportEvent giao đến địa chỉ của bạn.</p>
         </div>
-
-        {message && (
-          <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl font-semibold text-sm">
-            ✓ {message}
-          </div>
-        )}
-        {error && (
-          <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl font-semibold text-sm">
-            {error}
-          </div>
-        )}
-
-        <div className="grid gap-3 sm:grid-cols-2" role="tablist" aria-label="Cách nhận sản phẩm">
-          <button type="button" role="tab" aria-selected={fulfillmentTab === "ON_SITE"} onClick={() => { setFulfillmentTab("ON_SITE"); setCategory("ALL"); }} className={`rounded-2xl border p-5 text-left transition ${fulfillmentTab === "ON_SITE" ? "border-teal-600 bg-teal-50 ring-2 ring-teal-100" : "border-slate-200 bg-white hover:border-teal-300"}`}>
-            <span className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-white text-teal-700 shadow-sm"><Store size={20}/></span><span><strong className="block text-base text-slate-900">Dùng tại sân</strong><span className="text-xs text-slate-500">Đặt nước và đồ ăn, nhận tại quầy</span></span></span>
-          </button>
-          <button type="button" role="tab" aria-selected={fulfillmentTab === "DELIVERY"} onClick={() => { setFulfillmentTab("DELIVERY"); setCategory("ALL"); }} className={`rounded-2xl border p-5 text-left transition ${fulfillmentTab === "DELIVERY" ? "border-teal-600 bg-teal-50 ring-2 ring-teal-100" : "border-slate-200 bg-white hover:border-teal-300"}`}>
-            <span className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-white text-teal-700 shadow-sm"><Bike size={20}/></span><span><strong className="block text-base text-slate-900">Giao tận nhà</strong><span className="text-xs text-slate-500">Vợt, bóng, giày và phụ kiện</span></span></span>
-          </button>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap gap-3 items-center justify-between">
-          <div className="flex flex-wrap gap-2">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                onClick={() => setCategory(cat)}
-                className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${
-                  category === cat ? "bg-teal-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
-              >
-                {cat === "ALL" ? "Tất cả" : cat}
-              </button>
-            ))}
-          </div>
-          <input
-            type="search"
-            placeholder="Tìm vợt, giày, bóng..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="px-4 py-2 border border-slate-200 rounded-xl text-sm min-w-[240px] outline-none focus:border-teal-600"
-          />
-        </div>
-
-        {loading ? (
-          <p className="text-slate-500">Đang tải danh sách sản phẩm...</p>
-        ) : filtered.length === 0 ? (
-          <div className="bg-white p-10 rounded-2xl border border-slate-200 text-center text-slate-500">
-            {fulfillmentTab === "ON_SITE" ? "Quầy sân chưa có món nào trong danh mục này." : "Chưa có dụng cụ nào phù hợp với tìm kiếm của bạn."}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filtered.map((product) => (
-              <div key={product.id} className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm flex flex-col">
-                <img
-                  src={product.imageUrl || "https://images.unsplash.com/photo-1517466787929-bc90951d0974?auto=format&fit=crop&w=700&q=80"}
-                  alt={product.name}
-                  className="w-full h-48 object-cover bg-slate-100"
-                />
-                <div className="p-5 flex flex-col flex-1 justify-between gap-4">
-                  <div>
-                    <div className="flex items-center justify-between text-xs mb-2">
-                      <span className="px-2.5 py-0.5 bg-teal-50 text-teal-700 rounded-full font-bold">
-                        {product.category || "Thể thao"}
-                      </span>
-                      <span className="text-slate-500 font-medium">{product.brand}</span>
-                    </div>
-                    <h3 className="font-bold text-lg text-slate-900">{product.name}</h3>
-                    <p className="text-sm text-slate-500 mt-1 line-clamp-2">{product.description}</p>
-                  </div>
-
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                    <div>
-                      <p className="text-lg font-extrabold text-teal-600">{money(product.price)}</p>
-                      <p className="text-xs text-slate-400">Còn lại: {product.stockQuantity}</p>
-                    </div>
-                    <button
-                      disabled={product.stockQuantity <= 0}
-                      onClick={() => handleOpenBuy(product)}
-                      className="px-4 py-2 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 text-white rounded-xl text-sm font-bold transition"
-                    >
-                      {product.stockQuantity > 0 ? "Đặt mua" : "Hết hàng"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {isLoggedIn && myOrders.length > 0 && (
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
-            <h2 className="text-xl font-bold text-slate-800">Đơn hàng của tôi</h2>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b bg-slate-50 text-slate-600">
-                    <th className="p-3">Mã đơn</th>
-                    <th className="p-3">Sản phẩm</th>
-                    <th className="p-3">Cách nhận</th>
-                    <th className="p-3">SL</th>
-                    <th className="p-3">Tổng tiền</th>
-                    <th className="p-3">Điểm nhận / địa chỉ</th>
-                    <th className="p-3">Trạng thái</th>
-                    <th className="p-3">Xác nhận</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {myOrders.map((ord) => (
-                    <tr key={ord.id} className="border-b">
-                      <td className="p-3 font-bold text-teal-700">{ord.orderCode || ord.id}</td>
-                      <td className="p-3 font-semibold">{ord.productName || "Sản phẩm"}</td>
-                      <td className="p-3">{ord.fulfillmentType === "ON_SITE" ? "Tại sân" : "Giao hàng"}</td>
-                      <td className="p-3">{ord.quantity || 1}</td>
-                      <td className="p-3 font-bold">{money(ord.totalAmount)}</td>
-                      <td className="p-3 text-slate-600">{ord.fulfillmentType === "ON_SITE" ? (ord.venueName || ord.shippingAddress) : ord.shippingAddress}<br/><span className="text-xs">{ord.paymentMethod === "BANK_TRANSFER" ? "Chuyển khoản" : "Tiền mặt"} · {ord.paymentStatus === "SUCCESS" ? "Đã thanh toán" : "Chờ quầy xác nhận"}</span></td>
-                      <td className="p-3">
-                        <span className="px-2.5 py-1 bg-amber-50 text-amber-700 rounded-full text-xs font-bold">
-                          {ORDER_STATUS_LABEL[ord.status] || ord.status}
-                        </span>
-                      </td>
-                      <td className="p-3">{["READY_FOR_PICKUP", "SHIPPING"].includes(ord.status) && <button onClick={() => confirmReceived(ord)} className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">Tôi đã nhận</button>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {selectedProduct && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
-              <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700">{isOnSiteProduct(selectedProduct) ? <Store size={19}/> : <PackageCheck size={19}/>}</span><div><h3 className="text-lg font-extrabold text-slate-900">{isOnSiteProduct(selectedProduct) ? "Đặt dùng tại sân" : "Đặt giao tận nhà"}</h3><p className="text-sm text-slate-500">{selectedProduct.name}</p></div></div>
-              <p className="text-sm text-teal-700 font-bold">Đơn giá: {money(selectedProduct.price)} (Tồn kho: {selectedProduct.stockQuantity})</p>
-              <form onSubmit={handleOrder} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Số lượng</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={selectedProduct.stockQuantity}
-                    value={orderForm.quantity}
-                    onChange={(e) => setOrderForm({ ...orderForm, quantity: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
-                    required
-                  />
-                </div>
-                {isOnSiteProduct(selectedProduct) ? (
-                  <div className="rounded-xl border border-teal-100 bg-teal-50 p-4 text-sm text-teal-900">
-                    <p className="flex items-center gap-2 font-bold"><MapPin size={16}/>{selectedProduct.venueName || "Quầy tại sân"}</p>
-                    <p className="mt-1 text-xs leading-5 text-teal-800">Đơn sẽ được báo cho quầy của sân này. Bạn nhận món tại quầy; không cần nhập địa chỉ hay số điện thoại.</p>
-                  </div>
-                ) : (
-                  <>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-600 mb-1">Số điện thoại nhận hàng</label>
-                      <input type="tel" autoComplete="tel" value={orderForm.phone} onChange={(e) => setOrderForm({ ...orderForm, phone: e.target.value })} placeholder="090xxxxxxx" className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm" required />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-600 mb-1">Địa chỉ giao hàng</label>
-                      <input type="text" autoComplete="street-address" value={orderForm.shippingAddress} onChange={(e) => setOrderForm({ ...orderForm, shippingAddress: e.target.value })} placeholder="Số nhà, đường, quận/huyện, tỉnh/thành..." className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm" required />
-                    </div>
-                  </>
-                )}
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Thanh toán</label>
-                  <select value={orderForm.paymentMethod} onChange={(e) => setOrderForm({ ...orderForm, paymentMethod: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm">
-                    <option value="CASH">Tiền mặt khi nhận hàng</option>
-                    <option value="BANK_TRANSFER">Chuyển khoản ngân hàng, chờ quầy xác nhận</option>
-                  </select>
-                </div>
-                <div className="p-3 bg-slate-50 rounded-xl flex justify-between text-sm font-bold">
-                  <span>Thành tiền:</span>
-                  <span className="text-teal-700">{money(selectedProduct.price * Number(orderForm.quantity || 1))}</span>
-                </div>
-                <div className="flex gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProduct(null)}
-                    className="flex-1 py-2.5 bg-slate-100 text-slate-700 rounded-xl font-bold text-sm"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="flex-1 py-2.5 bg-teal-600 text-white rounded-xl font-bold text-sm"
-                  >
-                    {submitting ? "Đang đặt..." : "Xác nhận đặt"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
+        {isAuthenticated && (
+          <Link to="/profile" state={{ tab: 'orders' }} className="btn btn-soft"><ShoppingBag size={16} /> Đơn hàng của tôi{activeOrders ? ` (${activeOrders} đang xử lý)` : ''}</Link>
         )}
       </div>
-    </div>
+
+      <div className="form-grid-2" role="tablist" aria-label="Cách nhận hàng">
+        {MODES.map(([id, Icon, title, sub]) => (
+          <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => switchMode(id)} className="card card-pad"
+            style={{ textAlign: 'left', cursor: 'pointer', display: 'flex', gap: 14, alignItems: 'center', borderColor: mode === id ? 'var(--brand-500)' : undefined, boxShadow: mode === id ? '0 0 0 3px rgba(47,75,116,.15)' : undefined }}>
+            <span className="todo-icon" style={{ width: 44, height: 44 }}><Icon size={20} /></span>
+            <span><strong style={{ display: 'block', fontSize: 16 }}>{title}</strong><small className="muted">{sub}</small></span>
+          </button>
+        ))}
+      </div>
+
+      <div className="card card-pad stack" style={{ '--stack-gap': '12px' }}>
+        {mode === 'ON_SITE' && venues.length > 1 && (
+          <div className="row" style={{ '--row-gap': '8px', flexWrap: 'wrap' }}>
+            <small className="muted" style={{ fontWeight: 700 }}><MapPin size={13} style={{ display: 'inline', verticalAlign: -2 }} /> Quầy của sân:</small>
+            {['ALL', ...venues].map((v) => <button key={v} type="button" className="chip" aria-pressed={venue === v} onClick={() => { setVenue(v); setCategory('ALL'); }}>{v === 'ALL' ? 'Tất cả sân' : v}</button>)}
+          </div>
+        )}
+        <div className="row-between" style={{ flexWrap: 'wrap' }}>
+          <div className="row" style={{ '--row-gap': '8px', flexWrap: 'wrap' }}>
+            {['ALL', ...categories].map((c) => <button key={c} type="button" className="chip" aria-pressed={category === c} onClick={() => setCategory(c)}>{c === 'ALL' ? 'Tất cả' : c}</button>)}
+          </div>
+          <div className="control-wrap" style={{ flex: '0 1 300px' }}>
+            <Search size={17} /><input className="control" type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Tìm sản phẩm"
+              placeholder={mode === 'ON_SITE' ? 'Tìm nước, đồ ăn...' : 'Tìm vợt, giày, bóng...'} />
+          </div>
+        </div>
+      </div>
+
+      {products === null ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 16 }}>{[0, 1, 2].map((i) => <Skeleton key={i} height={320} radius={18} />)}</div>
+      ) : shown.length === 0 ? (
+        <div className="card card-pad"><EmptyState icon={mode === 'ON_SITE' ? Store : PackageCheck} title="Chưa có sản phẩm phù hợp">{query ? 'Thử từ khóa khác.' : mode === 'ON_SITE' ? 'Các quầy sân chưa đăng món trong mục này.' : 'Cửa hàng đang cập nhật thêm sản phẩm.'}</EmptyState></div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 16 }}>
+          {shown.map((p) => {
+            const out = Number(p.stockQuantity) <= 0;
+            return (
+              <article key={p.id} className="card card-hover" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                <div className="media" style={{ aspectRatio: '4 / 3' }}>
+                  <img src={p.imageUrl || FALLBACK_IMG} alt={p.name} loading="lazy" onError={(e) => { e.currentTarget.src = FALLBACK_IMG; }} />
+                </div>
+                <div className="card-pad stack" style={{ '--stack-gap': '8px', flex: 1 }}>
+                  <div className="row-between">
+                    <span className="badge badge-ok">{p.category || 'Thể thao'}</span>
+                    {!isOnSite(p) && p.brand && <small className="muted">{p.brand}</small>}
+                  </div>
+                  <strong style={{ fontSize: 16 }}>{p.name}</strong>
+                  {isOnSite(p) && <small className="muted"><MapPin size={12} style={{ display: 'inline', verticalAlign: -1 }} /> Quầy {p.venueName || 'tại sân'}</small>}
+                  {p.description && <p className="muted" style={{ fontSize: 13.5, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{p.description}</p>}
+                  <div className="row-between" style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid var(--line)' }}>
+                    <div>
+                      <strong style={{ fontSize: 18, color: 'var(--brand-700)' }}>{formatVnd(p.price)}</strong>
+                      <div className="muted" style={{ fontSize: 12 }}>{out ? 'Tạm hết hàng' : Number(p.stockQuantity) <= 5 ? `Chỉ còn ${p.stockQuantity}` : `Còn ${p.stockQuantity}`}</div>
+                    </div>
+                    <Button size="sm" disabled={out} onClick={() => openBuy(p)}>{out ? 'Hết hàng' : isOnSite(p) ? 'Gọi món' : 'Mua'}</Button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal open={!!buying} onClose={() => setBuying(null)} title={buying ? (isOnSite(buying) ? 'Gọi món tại quầy sân' : 'Đặt mua giao tận nhà') : ''}
+        footer={<><Button variant="ghost" onClick={() => setBuying(null)}>Hủy</Button><Button loading={busy} onClick={submit}>Xác nhận · {formatVnd((buying?.price || 0) * qty)}</Button></>}>
+        {buying && (
+          <div className="stack" style={{ '--stack-gap': '12px' }}>
+            <div className="row" style={{ '--row-gap': '12px' }}>
+              <img src={buying.imageUrl || FALLBACK_IMG} alt="" style={{ width: 64, height: 64, borderRadius: 12, objectFit: 'cover', flexShrink: 0 }} />
+              <div><strong>{buying.name}</strong><div className="muted" style={{ fontSize: 13 }}>{formatVnd(buying.price)} · còn {buying.stockQuantity}</div></div>
+            </div>
+            <Field label="Số lượng">
+              <input className="control" type="number" min={1} max={buying.stockQuantity} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+            </Field>
+            {isOnSite(buying) ? (
+              <>
+                <Alert tone="info"><strong><MapPin size={14} style={{ display: 'inline', verticalAlign: -2 }} /> {buying.venueName || 'Quầy tại sân'}</strong> — đơn được báo cho quầy của sân này. Bạn nhận món và thanh toán tại quầy, không cần địa chỉ.</Alert>
+                <Field label="Nhận món ở đâu" hint={myBookings.length ? 'Chọn lịch của bạn để quầy mang món tới đúng sân con, đúng giờ chơi.' : 'Bạn chưa có lịch nào sắp tới ở sân này, món sẽ chờ tại quầy.'}>
+                  <select className="control" value={form.serve} onChange={(e) => setForm({ ...form, serve: e.target.value })}>
+                    {myBookings.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        Mang tới {b.courtName || 'sân'} · {b.timeSlot} · {String(b.bookingDate) === localDay() ? 'hôm nay' : String(b.bookingDate).slice(5, 10).split('-').reverse().join('/')}
+                      </option>
+                    ))}
+                    <option value="COUNTER">Tôi tự lấy tại quầy</option>
+                  </select>
+                </Field>
+                <Field label="Ghi chú cho quầy (không bắt buộc)">
+                  <input className="control" maxLength={200} value={form.deliveryNote} onChange={(e) => setForm({ ...form, deliveryNote: e.target.value })} placeholder="Ví dụ: mang ra giữa giờ, thêm đá" />
+                </Field>
+              </>
+            ) : (
+              <div className="form-grid-2">
+                <Field label="Số điện thoại nhận hàng"><input className="control" type="tel" autoComplete="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="09xxxxxxxx" /></Field>
+                <Field label="Địa chỉ giao hàng"><input className="control" autoComplete="street-address" value={form.shippingAddress} onChange={(e) => setForm({ ...form, shippingAddress: e.target.value })} placeholder="Số nhà, đường, quận/huyện, tỉnh" /></Field>
+              </div>
+            )}
+            <Field label="Thanh toán">
+              <select className="control" value={form.paymentMethod} onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}>
+                <option value="CASH">{isOnSite(buying) ? 'Tiền mặt tại quầy' : 'Tiền mặt khi nhận hàng (COD)'}</option>
+                <option value="BANK_TRANSFER">Chuyển khoản — người bán xác nhận khi nhận tiền</option>
+              </select>
+            </Field>
+            {error && <Alert tone="danger">{error}</Alert>}
+          </div>
+        )}
+      </Modal>
+    </section>
   );
 }

@@ -64,12 +64,25 @@ public class TournamentRegistration {
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
 
+    /** Players in the team, captain included. */
+    @Column(name = "member_count")
+    private Integer memberCount = 1;
+
+    /** Roster, one player per line (optional). */
+    @Column(name = "members", length = 2000)
+    private String members;
+
+    /** When the organizer confirmed the fee was received. */
+    @Column(name = "paid_at")
+    private LocalDateTime paidAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
+        if (memberCount == null || memberCount < 1) memberCount = 1;
         if (status == null || status.isBlank()) status = "PENDING";
         if (paymentMethod == null) paymentMethod = PaymentMethod.CASH;
         if (paymentStatus == null) paymentStatus = PaymentStatus.PENDING;

@@ -20,4 +20,12 @@ public class Sport {
 
     @Column(columnDefinition = "TEXT")
     private String description;
+
+    /** Stable key used by the frontend for icons/illustrations and by venues (sport_key). */
+    @Column(length = 50)
+    private String slug;
+
+    /** Lower numbers are shown first; popular sports come first. */
+    @Column(name = "sort_order")
+    private Integer sortOrder;
 }

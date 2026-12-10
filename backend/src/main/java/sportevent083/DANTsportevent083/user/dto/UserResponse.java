@@ -16,11 +16,15 @@ public record UserResponse(
         UserStatus status,
         String businessName,
         String businessAddress,
-        String taxCode,
         OwnerVerificationStatus ownerVerificationStatus,
         String ownerVerificationNote,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        String bankBin,
+        String bankName,
+        String bankAccountNo,
+        String bankAccountName,
+        boolean googleLinked
 ) {
 
     public static UserResponse from(User user) {
@@ -33,11 +37,15 @@ public record UserResponse(
                 user.getStatus(),
                 user.getBusinessName(),
                 user.getBusinessAddress(),
-                user.getTaxCode(),
                 user.getOwnerVerificationStatus() != null ? user.getOwnerVerificationStatus() : OwnerVerificationStatus.NOT_SUBMITTED,
                 user.getOwnerVerificationNote(),
                 user.getCreatedAt(),
-                user.getUpdatedAt()
+                user.getUpdatedAt(),
+                user.getBankBin(),
+                sportevent083.DANTsportevent083.payment.service.VietQr.bankName(user.getBankBin()),
+                user.getBankAccountNo(),
+                user.getBankAccountName(),
+                user.getGoogleId() != null
         );
     }
 }

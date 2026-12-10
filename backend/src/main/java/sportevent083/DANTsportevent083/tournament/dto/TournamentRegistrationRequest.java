@@ -32,6 +32,13 @@ public record TournamentRegistrationRequest(
         @Size(max = 500)
         String note,
 
-        Double fee
+        Double fee,
+
+        @jakarta.validation.constraints.Min(value = 1, message = "Đội cần ít nhất 1 thành viên")
+        @jakarta.validation.constraints.Max(value = 60, message = "Số thành viên tối đa 60")
+        Integer memberCount,
+
+        @Size(max = 2000)
+        String members
 ) {
 }

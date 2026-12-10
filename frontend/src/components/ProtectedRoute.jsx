@@ -1,22 +1,26 @@
-import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
-export default function ProtectedRoute({ children, allowedRoles }) {
+/**
+ * allowedRoles: only these roles may open the page.
+ * blockedRoles: these roles are sent to their own home page.
+ * optional: guests may open the page (used together with blockedRoles).
+ */
+export default function ProtectedRoute({ children, allowedRoles, blockedRoles, optional = false }) {
   const location = useLocation();
-  const token = localStorage.getItem('token');
-  const role = (localStorage.getItem('role') || '').replace(/^ROLE_/, '').toUpperCase();
+  const { isAuthenticated, role, homePath } = useAuth();
 
-  if (!token) {
+  if (!isAuthenticated) {
+    if (optional) return children;
     return <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />;
   }
 
   if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(role)) {
-    const roleHome = {
-      ADMIN: '/admin/dashboard',
-      OWNER: '/owner/dashboard',
-      ORGANIZER: '/organizer/dashboard',
-    }[role] || '/';
-    return <Navigate to={roleHome} replace />;
+    return <Navigate to={homePath} replace />;
+  }
+
+  if (blockedRoles && blockedRoles.includes(role)) {
+    return <Navigate to={homePath} replace />;
   }
 
   return children;

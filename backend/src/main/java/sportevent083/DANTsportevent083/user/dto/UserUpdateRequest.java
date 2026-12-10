@@ -22,12 +22,9 @@ public record UserUpdateRequest(
         String businessName,
 
         @Size(max = 255, message = "Địa chỉ kinh doanh tối đa 255 ký tự")
-        String businessAddress,
-
-        @Size(max = 30, message = "Mã số thuế tối đa 30 ký tự")
-        String taxCode
+        String businessAddress
 ) {
     public UserUpdateRequest(String fullName, String email, String phone) {
-        this(fullName, email, phone, null, null, null);
+        this(fullName, email, phone, null, null);
     }
 }

@@ -12,6 +12,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByEmailIgnoreCase(String email);
 
+    Optional<User> findByGoogleId(String googleId);
+
     boolean existsByEmailIgnoreCase(String email);
 
     boolean existsByPhone(String phone);
@@ -19,9 +21,4 @@ public interface UserRepository extends JpaRepository<User, Long> {
     List<User> findByRole(UserRole role);
 
     List<User> findByStatus(UserStatus status);
-
-    List<User> findByRoleAndStatus(
-            UserRole role,
-            UserStatus status
-    );
 }

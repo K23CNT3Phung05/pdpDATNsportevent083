@@ -45,6 +45,17 @@ public class UserController {
         return ResponseEntity.ok(Map.of("message", "Đổi mật khẩu thành công!"));
     }
 
+    /**
+     * Bank account deposits are paid into (owners, organizers). Body: {bankBin, accountNo, accountName};
+     * all three empty removes the account (venues then stop asking for a deposit).
+     */
+    @PutMapping("/bank-account")
+    public ResponseEntity<UserResponse> updateBankAccount(Authentication authentication, @RequestBody Map<String, String> body) {
+        String email = requireAuthenticatedUser(authentication);
+        return ResponseEntity.ok(userService.updateBankAccount(email,
+                body == null ? null : body.get("bankBin"), body == null ? null : body.get("accountNo"), body == null ? null : body.get("accountName")));
+    }
+
     private String requireAuthenticatedUser(Authentication authentication) {
         if (authentication == null
                 || !authentication.isAuthenticated()

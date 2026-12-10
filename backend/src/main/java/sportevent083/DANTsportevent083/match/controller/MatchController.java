@@ -45,4 +45,24 @@ public class MatchController {
             @Valid @RequestBody MatchResultRequest request) {
         return ResponseEntity.ok(matchService.updateMatchResult(id, request, authentication.getName()));
     }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteMatch(@PathVariable Long id, Authentication authentication) {
+        matchService.deleteMatch(id, authentication.getName());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Body: { firstKickoff: "2026-12-20T08:00", perDay: 4, minutesApart: 90, location: "..." } — all optional. */
+    @PostMapping("/tournament/{tournamentId}/generate")
+    public ResponseEntity<List<MatchResponse>> generate(@PathVariable Long tournamentId, Authentication authentication,
+                                                        @RequestBody(required = false) java.util.Map<String, Object> body) {
+        java.util.Map<String, Object> b = body == null ? java.util.Map.of() : body;
+        Object kick = b.get("firstKickoff");
+        java.time.LocalDateTime first = kick == null || kick.toString().isBlank() ? null : java.time.LocalDateTime.parse(kick.toString());
+        int perDay = b.get("perDay") == null ? 4 : Integer.parseInt(b.get("perDay").toString());
+        int gap = b.get("minutesApart") == null ? 90 : Integer.parseInt(b.get("minutesApart").toString());
+        Object loc = b.get("location");
+        return ResponseEntity.status(HttpStatus.CREATED).body(
+                matchService.generateRoundRobin(tournamentId, authentication.getName(), first, perDay, gap, loc == null ? null : loc.toString()));
+    }
 }

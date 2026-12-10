@@ -97,10 +97,8 @@ public class TournamentService {
         tournament.setPrizes(request.prizes() != null ? request.prizes().trim() : null);
         tournament.setImageUrl(request.imageUrl() != null && !request.imageUrl().isBlank() ? request.imageUrl().trim() : null);
 
-        TournamentStatus initialStatus = organizer.getRole() == UserRole.ADMIN
-                ? TournamentStatus.OPEN
-                : TournamentStatus.PENDING;
-        tournament.setStatus(initialStatus);
+        // Organizers are vetted when their partner request is approved, so their tournaments open at once.
+        tournament.setStatus(TournamentStatus.OPEN);
 
         Tournament savedTournament = tournamentRepository.save(tournament);
         return toFullResponse(savedTournament, organizer.getFullName());
@@ -132,8 +130,58 @@ public class TournamentService {
         if (request.categories() != null && !request.categories().isBlank()) tournament.setCategories(request.categories().trim());
         if (request.rules() != null) tournament.setRules(request.rules().trim());
         if (request.prizes() != null) tournament.setPrizes(request.prizes().trim());
-        if (request.imageUrl() != null && !request.imageUrl().isBlank()) tournament.setImageUrl(request.imageUrl().trim());
+        if (request.imageUrl() != null) tournament.setImageUrl(request.imageUrl().isBlank() ? null : request.imageUrl().trim());
+        // Organizers run their own event lifecycle; review states stay with the admin.
+        if (request.status() != null && request.status() != tournament.getStatus()) {
+            boolean organizerState = List.of(TournamentStatus.OPEN, TournamentStatus.UPCOMING, TournamentStatus.ONGOING,
+                    TournamentStatus.COMPLETED, TournamentStatus.CANCELLED).contains(request.status());
+            if (!organizerState && requester.getRole() != UserRole.ADMIN) {
+                throw new SecurityException("Trạng thái này do quản trị viên xử lý.");
+            }
+            tournament.setStatus(request.status());
+        }
         return toFullResponse(tournamentRepository.save(tournament), requester.getFullName());
+    }
+
+    /** Publishes the podium. The champion is required; publishing also closes the event as COMPLETED. */
+    @Transactional
+    public TournamentResponse saveAwards(Long id, String requesterEmail, TournamentResponse.Awards awards, boolean complete) {
+        User requester = userRepository.findByEmailIgnoreCase(requesterEmail.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản."));
+        Tournament tournament = tournamentRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy giải đấu với ID: " + id));
+        if (!tournament.getOrganizerId().equals(requester.getId()) && requester.getRole() != UserRole.ADMIN) {
+            throw new SecurityException("Bạn chỉ tổng kết được giải do mình tổ chức.");
+        }
+        if (tournament.getStatus() == TournamentStatus.CANCELLED) {
+            throw new IllegalStateException("Giải đã hủy, không thể công bố kết quả.");
+        }
+        if (awards == null || awards.champion() == null || awards.champion().isBlank()) {
+            throw new IllegalArgumentException("Vui lòng nhập đội vô địch.");
+        }
+        if (tournament.getStartDate().isAfter(LocalDate.now())) {
+            throw new IllegalStateException("Giải chưa bắt đầu, chưa thể công bố kết quả.");
+        }
+        tournament.setChampion(cut(awards.champion(), 150));
+        tournament.setRunnerUp(cut(awards.runnerUp(), 150));
+        tournament.setThirdPlace(cut(awards.thirdPlace(), 150));
+        tournament.setTopScorer(cut(awards.topScorer(), 150));
+        tournament.setBestPlayer(cut(awards.bestPlayer(), 150));
+        tournament.setAwardNote(cut(awards.note(), 1000));
+        if (complete) tournament.setStatus(TournamentStatus.COMPLETED);
+        Tournament saved = tournamentRepository.save(tournament);
+
+        String message = "Giải " + saved.getName() + " đã công bố kết quả: vô địch " + saved.getChampion() + ".";
+        registrationRepository.findByTournamentIdOrderByCreatedAtDesc(saved.getId()).stream()
+                .map(TournamentRegistration::getUserId).filter(java.util.Objects::nonNull).distinct()
+                .forEach(uid -> notificationService.notifyUser(uid, "Kết quả giải " + saved.getName(), message, "TOURNAMENT"));
+        return toFullResponse(saved, requester.getFullName());
+    }
+
+    private static String cut(String v, int max) {
+        if (v == null || v.isBlank()) return null;
+        String t = v.trim();
+        return t.length() <= max ? t : t.substring(0, max);
     }
 
     public List<TournamentResponse> getMyTournaments(String organizerEmail) {
@@ -190,6 +238,12 @@ public class TournamentService {
         reg.setPaymentStatus(fee <= 0 ? PaymentStatus.SUCCESS : PaymentStatus.PENDING);
         reg.setFee(fee);
         reg.setNote(request.note() != null ? request.note().trim() : null);
+        String roster = request.members() == null ? "" : request.members().trim();
+        long listed = roster.isEmpty() ? 0 : roster.lines().filter(l -> !l.isBlank()).count();
+        int count = request.memberCount() != null ? request.memberCount() : (int) Math.max(1, listed);
+        reg.setMemberCount(Math.max(count, (int) listed));
+        reg.setMembers(roster.isEmpty() ? null : roster);
+        if (fee <= 0) reg.setPaidAt(java.time.LocalDateTime.now());
         reg.setStatus("PENDING");
 
         TournamentRegistration saved = registrationRepository.save(reg);
@@ -277,6 +331,7 @@ public class TournamentService {
             throw new IllegalArgumentException("Trạng thái thanh toán không hợp lệ.");
         }
         registration.setPaymentStatus(paymentStatus);
+        registration.setPaidAt(paymentStatus == PaymentStatus.SUCCESS ? java.time.LocalDateTime.now() : null);
         if (paymentStatus == PaymentStatus.SUCCESS) notificationService.notifyUser(registration.getUserId(), "Đã xác nhận lệ phí", "Khoản lệ phí của đội " + registration.getTeamName() + " tại " + tournament.getName() + " đã được xác nhận.", "PAYMENT");
         return TournamentRegistrationResponse.from(
                 registrationRepository.save(registration), tournament.getName());

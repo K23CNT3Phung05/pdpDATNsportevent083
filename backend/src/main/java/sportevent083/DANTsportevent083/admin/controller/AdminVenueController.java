@@ -7,11 +7,10 @@ import sportevent083.DANTsportevent083.admin.service.AdminVenueService;
 import sportevent083.DANTsportevent083.venue.dto.VenueResponse;
 import sportevent083.DANTsportevent083.venue.dto.VenueUpdateRequest;
 import sportevent083.DANTsportevent083.venue.service.VenueService;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
-import java.util.Map;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/admin/venues")
@@ -30,15 +29,16 @@ public class AdminVenueController {
         return ResponseEntity.ok(venueService.getAllVenues());
     }
 
-    @GetMapping("/pending")
-    public ResponseEntity<List<VenueResponse>> getPendingVenues() {
-        return ResponseEntity.ok(venueService.getPendingVenues());
-    }
-
     @PutMapping("/{id}/approval")
     public ResponseEntity<String> updateVenueStatus(@PathVariable Long id, @RequestBody ApprovalRequestDTO request) {
         venueService.updateVenueStatus(id, request.getStatus(), request.getReason());
         return ResponseEntity.ok("Cập nhật trạng thái sân thành công!");
+    }
+
+    /** Body: {"reason": "..."} — take an approved venue off the public listing; bookings already made are kept. */
+    @PutMapping("/{id}/hide")
+    public ResponseEntity<VenueResponse> hideVenue(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        return ResponseEntity.ok(venueService.hideVenue(id, body == null ? null : body.get("reason")));
     }
 
     @PutMapping("/{id}")

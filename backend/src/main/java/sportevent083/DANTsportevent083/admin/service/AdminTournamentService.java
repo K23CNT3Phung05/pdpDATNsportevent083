@@ -39,10 +39,6 @@ public class AdminTournamentService {
         this.notificationService = notificationService;
     }
 
-    public List<TournamentResponse> getPendingTournaments() {
-        return mapWithCreators(tournamentRepository.findByStatus(TournamentStatus.PENDING));
-    }
-
     public List<TournamentResponse> getAllTournaments() {
         return mapWithCreators(tournamentRepository.findAll());
     }

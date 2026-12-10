@@ -14,9 +14,12 @@ public interface VenueReviewRepository extends JpaRepository<VenueReview, Long> 
     List<VenueReview> findByVenueIdOrderByCreatedAtDesc(Long venueId);
     List<VenueReview> findByUserIdOrderByCreatedAtDesc(Long userId);
     Optional<VenueReview> findByBookingId(Long bookingId);
-    long countByVenueId(Long venueId);
+    List<VenueReview> findAllByOrderByCreatedAtDesc();
 
-    @Query("select avg(r.rating) from VenueReview r where r.venueId = :venueId")
+    @Query("select count(r) from VenueReview r where r.venueId = :venueId and (r.hidden is null or r.hidden = false)")
+    long countByVenueId(@Param("venueId") Long venueId);
+
+    @Query("select avg(r.rating) from VenueReview r where r.venueId = :venueId and (r.hidden is null or r.hidden = false)")
     Double averageRatingByVenueId(@Param("venueId") Long venueId);
 }
 

@@ -33,10 +33,24 @@ public record BookingCreateRequest(
 
         PaymentMethod paymentMethod,
 
-        List<ShopItemRequest> shopItems
+        List<ShopItemRequest> shopItems,
+
+        String voucherCode,
+
+        /** 2..8 to book the same slot every week (lịch cố định); empty or 1 for a single booking. */
+        Integer repeatWeeks,
+
+        /** 1-based court inside the venue; empty = the first free court. */
+        Integer courtNo
 ) {
     public BookingCreateRequest(Long venueId, LocalDate bookingDate, LocalTime startTime, LocalTime endTime) {
-        this(venueId, bookingDate, startTime, endTime, null, null, null, null, null, PaymentMethod.CASH, List.of());
+        this(venueId, bookingDate, startTime, endTime, null, null, null, null, null, PaymentMethod.CASH, List.of(), null, null, null);
+    }
+
+    /** The same booking moved to another date, without the one-off extras (voucher, counter items). */
+    public BookingCreateRequest onDate(LocalDate date) {
+        return new BookingCreateRequest(venueId, date, startTime, endTime, timeSlot, customerName, customerPhone,
+                customerEmail, note, paymentMethod, List.of(), null, null, courtNo);
     }
 
     public record ShopItemRequest(@NotNull Long productId, @NotNull @jakarta.validation.constraints.Min(1) Integer quantity) { }

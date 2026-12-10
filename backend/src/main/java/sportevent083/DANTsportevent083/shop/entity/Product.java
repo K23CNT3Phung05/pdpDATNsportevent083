@@ -9,10 +9,23 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "products")
+@EntityListeners(ProductStockListener.class)
 @Getter
 @Setter
 @NoArgsConstructor
 public class Product {
+
+    /** Stock as last read or written, to log the change. Not stored. */
+    @Transient
+    private transient Integer stockSnapshot;
+
+    /** Slip type for the next stock change (IN, OUT, ADJUST); empty means a sale or a return. Not stored. */
+    @Transient
+    private transient String stockReason;
+
+    /** Note for the next stock change. Not stored. */
+    @Transient
+    private transient String stockNote;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

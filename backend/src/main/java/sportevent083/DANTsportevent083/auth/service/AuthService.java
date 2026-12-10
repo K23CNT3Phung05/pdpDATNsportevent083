@@ -8,6 +8,7 @@ import sportevent083.DANTsportevent083.auth.dto.LoginRequest;
 import sportevent083.DANTsportevent083.auth.dto.LogoutRequest;
 import sportevent083.DANTsportevent083.auth.entity.UserToken;
 import sportevent083.DANTsportevent083.auth.repository.UserTokenRepository;
+import sportevent083.DANTsportevent083.promotion.service.LoyaltyService;
 import sportevent083.DANTsportevent083.user.dto.UserCreateRequest;
 import sportevent083.DANTsportevent083.user.entity.User;
 import sportevent083.DANTsportevent083.user.entity.UserRole;
@@ -23,16 +24,19 @@ public class AuthService {
     private final UserRepository userRepository;
     private final UserTokenRepository userTokenRepository;
     private final PasswordEncoder passwordEncoder;
+    private final LoyaltyService loyaltyService;
 
     public AuthService(UserRepository userRepository,
                        UserTokenRepository userTokenRepository,
-                       PasswordEncoder passwordEncoder) {
+                       PasswordEncoder passwordEncoder,
+                       LoyaltyService loyaltyService) {
         this.userRepository = userRepository;
         this.userTokenRepository = userTokenRepository;
         this.passwordEncoder = passwordEncoder;
+        this.loyaltyService = loyaltyService;
     }
 
-    // 1. Đăng ký tài khoản (hỗ trợ CUSTOMER, OWNER, ORGANIZER; không cho phép tự đăng ký ADMIN)
+    // 1. Đăng ký tài khoản: luôn là CUSTOMER, kèm voucher chào mừng.
     @Transactional
     public AuthResponse register(UserCreateRequest request) {
         String cleanEmail = request.email().trim().toLowerCase();
@@ -45,10 +49,9 @@ public class AuthService {
             throw new IllegalArgumentException("Số điện thoại này đã được sử dụng.");
         }
 
-        UserRole requestedRole = request.role() == null ? UserRole.CUSTOMER : request.role();
-        if (requestedRole == UserRole.ADMIN) {
-            throw new IllegalArgumentException("Không thể tự đăng ký tài khoản Quản trị viên (ADMIN).");
-        }
+        // Every self-registered account is a customer. OWNER/ORGANIZER are granted only by an admin
+        // approving a role request (see RoleRequestService); any role sent by the client is ignored.
+        UserRole requestedRole = UserRole.CUSTOMER;
 
         User user = new User();
         user.setFullName(request.fullName().trim());
@@ -59,6 +62,7 @@ public class AuthService {
         user.setStatus(UserStatus.ACTIVE);
 
         User savedUser = userRepository.save(user);
+        loyaltyService.grantWelcome(savedUser.getId());
 
         String token = createNewToken(savedUser.getId());
 
@@ -101,6 +105,12 @@ public class AuthService {
                 token,
                 "Đăng nhập thành công!"
         );
+    }
+
+    /** A fresh login token for an account already verified another way (Google sign-in). */
+    @Transactional
+    public String issueToken(Long userId) {
+        return createNewToken(userId);
     }
 
     // 3. Đăng xuất (Thu hồi Token)

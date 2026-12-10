@@ -65,6 +65,25 @@ public class Tournament {
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
 
+    /** Final results, filled in by the organizer when the event closes. */
+    @Column(length = 150)
+    private String champion;
+
+    @Column(name = "runner_up", length = 150)
+    private String runnerUp;
+
+    @Column(name = "third_place", length = 150)
+    private String thirdPlace;
+
+    @Column(name = "top_scorer", length = 150)
+    private String topScorer;
+
+    @Column(name = "best_player", length = 150)
+    private String bestPlayer;
+
+    @Column(name = "award_note", length = 1000)
+    private String awardNote;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

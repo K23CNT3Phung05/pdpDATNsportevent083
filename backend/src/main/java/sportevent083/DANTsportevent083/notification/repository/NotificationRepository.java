@@ -8,4 +8,6 @@ import java.util.Optional;
 public interface NotificationRepository extends JpaRepository<UserNotification, Long> {
     List<UserNotification> findTop50ByUserIdOrderByCreatedAtDesc(Long userId);
     Optional<UserNotification> findByIdAndUserId(Long id, Long userId);
+    List<UserNotification> findByUserIdAndReadFalse(Long userId);
+    long countByUserIdAndReadFalse(Long userId);
 }

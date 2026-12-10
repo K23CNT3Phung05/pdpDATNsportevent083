@@ -1,59 +1,142 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Search, ShieldCheck, UserRound, LockKeyhole, UnlockKeyhole } from 'lucide-react';
-import adminApi from '../../services/api';
+import { useEffect, useMemo, useState } from 'react';
+import { LockKeyhole, Search, ShieldCheck, UnlockKeyhole, UsersRound } from 'lucide-react';
+import { Alert, Button, EmptyState, Field, Modal, Skeleton, useToast } from '../../components/ui';
+import { initials } from '../../context/AuthContext';
+import { http } from '../../services/http';
 
-const verificationLabel = { NOT_SUBMITTED: 'Chưa nộp hồ sơ', PENDING: 'Chờ xác minh', VERIFIED: 'Đã xác minh', REJECTED: 'Cần bổ sung' };
+const asList = (v) => (Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : []);
+const ROLES = [['CUSTOMER', 'Khách hàng'], ['OWNER', 'Chủ sân'], ['ORGANIZER', 'Ban tổ chức'], ['ADMIN', 'Quản trị']];
+const ROLE_LABEL = Object.fromEntries(ROLES);
+const VERIFY = { NOT_SUBMITTED: ['Chưa nộp hồ sơ', ''], PENDING: ['Chờ xác minh', 'badge-warn'], VERIFIED: ['Đã xác minh', 'badge-ok'], REJECTED: ['Cần bổ sung', 'badge-danger'] };
 
+/** Admin: accounts. Roles normally come from approved partner requests; locking stops sign-in. */
 export default function AdminUsersPage() {
-  const [users, setUsers] = useState([]);
+  const toast = useToast();
+  const [users, setUsers] = useState(null);
+  const [role, setRole] = useState('');
   const [query, setQuery] = useState('');
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [busyUser, setBusyUser] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+  const [asking, setAsking] = useState(null); // { user, note }
 
-  const loadUsers = async () => {
-    try { const { data } = await adminApi.getAllUsers(); setUsers(data); setError(''); }
-    catch (err) { setError(err?.response?.data?.message || 'Không tải được danh sách tài khoản.'); }
+  const load = () => http.get('/admin/users').then((d) => setUsers(asList(d))).catch((e) => { setUsers([]); toast.error('Không tải được tài khoản', e.message); });
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase('vi');
+    return (users || [])
+      .filter((u) => !role || (role === 'LOCKED' ? u.status === 'LOCKED' : role === 'VERIFY' ? u.role === 'OWNER' && u.ownerVerificationStatus === 'PENDING' : u.role === role))
+      .filter((u) => !q || [u.fullName, u.email, u.phone, u.businessName].filter(Boolean).join(' ').toLocaleLowerCase('vi').includes(q));
+  }, [users, role, query]);
+  const count = (fn) => (users || []).filter(fn).length;
+
+  const act = async (u, fn, ok) => {
+    setBusyId(u.id);
+    try { await fn(); toast.success(ok, u.fullName || u.email); await load(); return true; }
+    catch (e) { toast.error('Không thực hiện được', e.message); return false; }
+    finally { setBusyId(null); }
   };
-  useEffect(() => { loadUsers(); }, []);
-
-  const filteredUsers = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase('vi');
-    return users.filter((user) => [user.fullName, user.email, user.phone, user.businessName, user.businessAddress]
-      .filter(Boolean).join(' ').toLocaleLowerCase('vi').includes(needle));
-  }, [users, query]);
-
-  const handleToggleLock = async (user) => {
-    setBusyUser(user.id); setError(''); setNotice('');
-    try { await adminApi.toggleUserLock(user.id); setNotice('Đã cập nhật trạng thái tài khoản.'); await loadUsers(); }
-    catch (err) { setError(err?.response?.data?.message || 'Không cập nhật được tài khoản.'); }
-    finally { setBusyUser(null); }
+  const toggleLock = (u) => {
+    const locking = u.status !== 'LOCKED';
+    if (!window.confirm(locking ? `Khóa tài khoản ${u.email}? Người dùng sẽ không đăng nhập được.` : `Mở khóa tài khoản ${u.email}?`)) return;
+    act(u, () => http.put(`/admin/users/${u.id}/toggle-lock`), locking ? 'Đã khóa tài khoản' : 'Đã mở khóa tài khoản');
   };
-
-  const handleRoleChange = async (userId, role) => {
-    setBusyUser(userId); setError(''); setNotice('');
-    try { await adminApi.updateUserRole(userId, role); setNotice('Đã cập nhật vai trò.'); await loadUsers(); }
-    catch (err) { setError(err?.response?.data?.message || 'Không cập nhật được vai trò.'); }
-    finally { setBusyUser(null); }
+  const changeRole = (u, next) => {
+    if (next === u.role) return;
+    if (!window.confirm(`Đổi vai trò ${u.email} từ ${ROLE_LABEL[u.role]} sang ${ROLE_LABEL[next]}?\nThông thường nên cấp quyền qua mục "Duyệt đối tác".`)) { setUsers([...users]); return; }
+    act(u, () => http.put(`/admin/users/${u.id}/role`, { role: next }), `Đã đổi vai trò sang ${ROLE_LABEL[next]}`);
   };
-
-  const updateVerification = async (user, status) => {
-    const note = status === 'REJECTED' ? window.prompt('Ghi rõ thông tin chủ sân cần bổ sung:') : '';
-    if (status === 'REJECTED' && !note?.trim()) return;
-    setBusyUser(user.id); setError(''); setNotice('');
-    try {
-      await adminApi.updateOwnerVerification(user.id, status, note || '');
-      setNotice(status === 'VERIFIED' ? `Đã xác minh hồ sơ ${user.businessName}.` : 'Đã gửi yêu cầu bổ sung hồ sơ cho chủ sân.');
-      await loadUsers();
-    } catch (err) { setError(err?.response?.data?.message || 'Không cập nhật được hồ sơ chủ sân.'); }
-    finally { setBusyUser(null); }
+  const verify = (u) => act(u, () => http.put(`/admin/users/${u.id}/owner-verification`, { status: 'VERIFIED', note: '' }), 'Đã xác minh hồ sơ chủ sân');
+  const askMore = async () => {
+    if (!asking.note.trim()) return;
+    const ok = await act(asking.user, () => http.put(`/admin/users/${asking.user.id}/owner-verification`, { status: 'REJECTED', note: asking.note.trim() }), 'Đã yêu cầu bổ sung hồ sơ');
+    if (ok) setAsking(null);
   };
 
-  return <div className="space-y-5">
-    <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-semibold text-indigo-700">Tài khoản & đối tác</p><h1 className="mt-1 text-2xl font-black text-slate-900">Quản lý người dùng</h1><p className="mt-1 text-sm text-slate-500">Xem thông tin chủ sân và duyệt hồ sơ kinh doanh trước khi hợp tác.</p></div><div className="rounded-2xl bg-white px-4 py-3 text-sm font-bold text-slate-700 shadow-sm">{users.length} tài khoản · {users.filter((user) => user.role === 'OWNER' && user.ownerVerificationStatus === 'PENDING').length} hồ sơ chờ duyệt</div></header>
-    {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">{notice}</div>}
-    {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{error}</div>}
-    <label className="relative block max-w-xl"><Search size={17} className="absolute left-3 top-3 text-slate-400"/><input className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-3 text-sm outline-none focus:border-indigo-500" placeholder="Tìm tên, email, số điện thoại, cơ sở" value={query} onChange={(e) => setQuery(e.target.value)}/></label>
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Người dùng</th><th className="px-4 py-3">Vai trò</th><th className="px-4 py-3">Tài khoản</th><th className="px-4 py-3">Hồ sơ chủ sân</th><th className="px-4 py-3">Thao tác</th></tr></thead><tbody>{filteredUsers.map((user) => <tr key={user.id} className="border-t border-slate-100 align-top hover:bg-slate-50/70"><td className="px-4 py-4"><div className="flex items-start gap-3"><span className="rounded-xl bg-indigo-50 p-2 text-indigo-700"><UserRound size={17}/></span><div><p className="font-bold text-slate-900">{user.fullName || 'Chưa cập nhật'}</p><p className="text-xs text-slate-500">{user.email}</p><p className="text-xs text-slate-500">{user.phone || 'Chưa có số điện thoại'}</p></div></div></td><td className="px-4 py-4"><select value={user.role} disabled={busyUser === user.id} onChange={(e) => handleRoleChange(user.id, e.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold"><option value="CUSTOMER">Khách hàng</option><option value="OWNER">Chủ sân</option><option value="ORGANIZER">Ban tổ chức</option><option value="ADMIN">Quản trị</option></select></td><td className="px-4 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${user.status === 'LOCKED' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>{user.status === 'LOCKED' ? 'Đã khóa' : 'Đang hoạt động'}</span></td><td className="px-4 py-4">{user.role === 'OWNER' ? <div className="max-w-xs"><p className="font-bold text-slate-800">{user.businessName || 'Chưa có tên cơ sở'}</p><p className="mt-1 text-xs text-slate-500">{user.businessAddress || 'Chưa có địa chỉ'}</p><p className="mt-1 text-xs text-slate-500">MST: {user.taxCode || 'Chưa cập nhật'}</p><span className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${user.ownerVerificationStatus === 'VERIFIED' ? 'bg-emerald-100 text-emerald-800' : user.ownerVerificationStatus === 'REJECTED' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>{verificationLabel[user.ownerVerificationStatus] || verificationLabel.NOT_SUBMITTED}</span>{user.ownerVerificationNote && <p className="mt-1 text-xs text-rose-700">{user.ownerVerificationNote}</p>}</div> : <span className="text-xs text-slate-400">Không áp dụng</span>}</td><td className="px-4 py-4"><div className="flex flex-col items-start gap-2">{user.role === 'OWNER' && user.ownerVerificationStatus !== 'VERIFIED' && user.ownerVerificationStatus !== 'NOT_SUBMITTED' && <><button disabled={busyUser === user.id} onClick={() => updateVerification(user, 'VERIFIED')} className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"><ShieldCheck size={14}/> Xác minh hồ sơ</button><button disabled={busyUser === user.id} onClick={() => updateVerification(user, 'REJECTED')} className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 disabled:opacity-50">Yêu cầu bổ sung</button></>}{user.role === 'OWNER' && user.ownerVerificationStatus === 'VERIFIED' && <span className="text-xs font-semibold text-emerald-700">Đã xác nhận</span>}<button disabled={busyUser === user.id} onClick={() => handleToggleLock(user)} className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50 ${user.status === 'LOCKED' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-700'}`}>{user.status === 'LOCKED' ? <UnlockKeyhole size={14}/> : <LockKeyhole size={14}/>} {user.status === 'LOCKED' ? 'Mở khóa' : 'Khóa tài khoản'}</button></div></td></tr>)}</tbody></table></div>{filteredUsers.length === 0 && <div className="py-14 text-center text-sm text-slate-500">Không tìm thấy tài khoản phù hợp.</div>}</div>
-  </div>;
+  const FILTERS = [
+    ['', `Tất cả (${count(() => true)})`],
+    ...ROLES.map(([v, l]) => [v, `${l} (${count((u) => u.role === v)})`]),
+    ['VERIFY', `Hồ sơ chờ xác minh (${count((u) => u.role === 'OWNER' && u.ownerVerificationStatus === 'PENDING')})`],
+    ['LOCKED', `Đã khóa (${count((u) => u.status === 'LOCKED')})`],
+  ];
+
+  return (
+    <div className="stack" style={{ '--stack-gap': '20px', fontFamily: 'var(--font)' }}>
+      <div>
+        <span className="eyebrow-tag">Tài khoản & đối tác</span>
+        <h1 className="h2" style={{ marginTop: 6 }}>Người dùng</h1>
+        <p className="muted" style={{ fontSize: 14 }}>Mọi người đăng ký là khách hàng; quyền Chủ sân / Ban tổ chức được cấp khi duyệt yêu cầu đối tác. Khóa tài khoản vi phạm để chặn đăng nhập.</p>
+      </div>
+
+      <div className="stack" style={{ '--stack-gap': '10px' }}>
+        <div className="row" style={{ '--row-gap': '8px', flexWrap: 'wrap' }}>
+          {FILTERS.map(([v, l]) => <button key={v || 'all'} type="button" className="chip" aria-pressed={role === v} onClick={() => setRole(v)}>{l}</button>)}
+        </div>
+        <div className="control-wrap" style={{ position: 'relative', display: 'flex', alignItems: 'center', maxWidth: 520 }}>
+          <Search size={17} /><input className="control" style={{ paddingLeft: 42 }} placeholder="Tên, email, số điện thoại, tên cơ sở..." value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Tìm tài khoản" />
+        </div>
+      </div>
+
+      {users === null ? <Skeleton height={320} radius={18} /> : shown.length === 0 ? (
+        <div className="card card-pad"><EmptyState icon={UsersRound} title="Không tìm thấy tài khoản">Thử bộ lọc hoặc từ khóa khác.</EmptyState></div>
+      ) : (
+        <div className="card table-wrap">
+          <table className="table">
+            <thead><tr><th>Người dùng</th><th>Vai trò</th><th>Trạng thái</th><th>Hồ sơ kinh doanh</th><th style={{ textAlign: 'right' }}>Thao tác</th></tr></thead>
+            <tbody>
+              {shown.map((u) => {
+                const [vl, vt] = VERIFY[u.ownerVerificationStatus] || VERIFY.NOT_SUBMITTED;
+                return (
+                  <tr key={u.id}>
+                    <td>
+                      <div className="row" style={{ '--row-gap': '10px' }}>
+                        <span className="avatar" style={{ flexShrink: 0 }}>{initials(u.fullName || u.email)}</span>
+                        <div style={{ minWidth: 0 }}>
+                          <strong>{u.fullName || 'Chưa cập nhật'}</strong><br />
+                          <small className="muted">{u.email}{u.phone ? ` · ${u.phone}` : ''}</small>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <select className="control" style={{ height: 36, padding: '0 10px', fontSize: 13, width: 140 }} value={u.role} disabled={busyId === u.id} onChange={(e) => changeRole(u, e.target.value)} aria-label={`Vai trò của ${u.email}`}>
+                        {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                    </td>
+                    <td><span className={`badge ${u.status === 'LOCKED' ? 'badge-danger' : 'badge-ok'}`}>{u.status === 'LOCKED' ? 'Đã khóa' : 'Hoạt động'}</span></td>
+                    <td>
+                      {u.role === 'OWNER' ? (
+                        <div style={{ maxWidth: 260 }}>
+                          <strong style={{ fontSize: 13.5 }}>{u.businessName || 'Chưa có tên cơ sở'}</strong> <span className={`badge ${vt}`}>{vl}</span><br />
+                          <small className="muted">{u.businessAddress || 'Chưa có địa chỉ'}</small>
+                          {u.ownerVerificationNote && <><br /><small style={{ color: 'var(--danger)' }}>{u.ownerVerificationNote}</small></>}
+                        </div>
+                      ) : <small className="muted">—</small>}
+                    </td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      {u.role === 'OWNER' && ['PENDING', 'REJECTED'].includes(u.ownerVerificationStatus) && <>
+                        <Button size="sm" variant="soft" icon={ShieldCheck} disabled={busyId === u.id} onClick={() => verify(u)}>Xác minh</Button>{' '}
+                        {u.ownerVerificationStatus === 'PENDING' && <><Button size="sm" variant="ghost" disabled={busyId === u.id} onClick={() => setAsking({ user: u, note: '' })}>Yêu cầu bổ sung</Button>{' '}</>}
+                      </>}
+                      {u.role !== 'ADMIN' && (
+                        <Button size="sm" variant="ghost" icon={u.status === 'LOCKED' ? UnlockKeyhole : LockKeyhole} disabled={busyId === u.id} onClick={() => toggleLock(u)}>{u.status === 'LOCKED' ? 'Mở khóa' : 'Khóa'}</Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Modal open={!!asking} onClose={() => setAsking(null)} title="Yêu cầu bổ sung hồ sơ"
+        footer={<><Button variant="ghost" onClick={() => setAsking(null)}>Hủy</Button><Button disabled={!asking?.note.trim()} loading={busyId === asking?.user.id} onClick={askMore}>Gửi yêu cầu</Button></>}>
+        {asking && (
+          <div className="stack" style={{ '--stack-gap': '12px' }}>
+            <Alert tone="info">{asking.user.businessName || asking.user.fullName} sẽ nhận thông báo kèm nội dung cần bổ sung.</Alert>
+            <Field label="Nội dung cần bổ sung"><textarea className="control" rows={3} value={asking.note} onChange={(e) => setAsking({ ...asking, note: e.target.value })} placeholder="Ví dụ: Địa chỉ cơ sở chưa rõ, vui lòng ghi đầy đủ số nhà, đường, phường." /></Field>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
 }

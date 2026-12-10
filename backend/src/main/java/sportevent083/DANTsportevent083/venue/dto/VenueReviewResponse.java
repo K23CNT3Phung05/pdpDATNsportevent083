@@ -13,11 +13,16 @@ public record VenueReviewResponse(
         Integer rating,
         String comment,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        boolean hidden,
+        String hiddenReason,
+        String ownerReply,
+        LocalDateTime ownerRepliedAt
 ) {
     public static VenueReviewResponse from(VenueReview review, String venueName, String reviewerName) {
         return new VenueReviewResponse(review.getId(), review.getVenueId(), review.getBookingId(), venueName,
-                reviewerName, review.getRating(), review.getComment(), review.getCreatedAt(), review.getUpdatedAt());
+                reviewerName, review.getRating(), review.getComment(), review.getCreatedAt(), review.getUpdatedAt(),
+                Boolean.TRUE.equals(review.getHidden()), review.getHiddenReason(),
+                review.getOwnerReply(), review.getOwnerRepliedAt());
     }
 }
-
