@@ -43,6 +43,14 @@ public class PickupService {
     public static final List<String> LEVELS = List.of("Mọi trình độ", "Mới chơi", "Trung bình", "Khá", "Giỏi");
     private static final Set<PickupGame.Status> ACTIVE = EnumSet.of(PickupGame.Status.OPEN, PickupGame.Status.FULL, PickupGame.Status.CLOSED);
     private static final Set<PickupMember.Status> LIVE = EnumSet.of(PickupMember.Status.PENDING, PickupMember.Status.ACCEPTED);
+
+    /** Same notice as cancelling a booking: inside it, dropping out leaves the others short-handed with no time to replace you. */
+    @org.springframework.beans.factory.annotation.Value("${app.booking.cancel-before-hours:3}")
+    private int cancelBeforeHours = 3;
+
+    private boolean tooLate(PickupGame g) {
+        return !LocalDateTime.now().isBefore(LocalDateTime.of(g.getPlayDate(), g.getStartTime()).minusHours(cancelBeforeHours));
+    }
     private static final DateTimeFormatter DM = DateTimeFormatter.ofPattern("dd/MM");
     private static final DateTimeFormatter HM = DateTimeFormatter.ofPattern("HH:mm");
     /** Same window as the booking page, so a game opened ahead can always be booked. */
@@ -313,6 +321,9 @@ public class PickupService {
             throw new IllegalArgumentException("Trạng thái kèo không hợp lệ.");
         }
         if (next == PickupGame.Status.FULL) throw new IllegalArgumentException("Kèo tự chuyển sang đủ người khi duyệt đủ chỗ.");
+        if (next == PickupGame.Status.CANCELLED && accepted(g.getId()) > 0 && tooLate(g)) {
+            throw new IllegalStateException("Kèo bắt đầu trong vòng " + cancelBeforeHours + " tiếng và đã có người nhận lời, không thể hủy kèo. Hãy nhắn mọi người trong kèo.");
+        }
         if (next == PickupGame.Status.OPEN && accepted(g.getId()) >= g.getNeededPlayers()) next = PickupGame.Status.FULL;
         g.setStatus(next);
         games.save(g);
@@ -353,6 +364,10 @@ public class PickupService {
         PickupMember m = members.findFirstByGameIdAndUserIdAndStatusIn(g.getId(), me.getId(), LIVE)
                 .orElseThrow(() -> new IllegalStateException("Bạn chưa tham gia kèo này."));
         boolean wasAccepted = m.getStatus() == PickupMember.Status.ACCEPTED;
+        // A request still waiting can be withdrawn any time; a confirmed player cannot drop out at the last minute.
+        if (wasAccepted && tooLate(g)) {
+            throw new IllegalStateException("Kèo bắt đầu trong vòng " + cancelBeforeHours + " tiếng nên không thể rời kèo. Vui lòng nhắn chủ kèo.");
+        }
         m.setStatus(PickupMember.Status.LEFT);
         m.setDecidedAt(LocalDateTime.now());
         members.save(m);

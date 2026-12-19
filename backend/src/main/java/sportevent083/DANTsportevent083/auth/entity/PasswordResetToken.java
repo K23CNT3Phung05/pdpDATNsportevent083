@@ -5,40 +5,36 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-import java.time.LocalDateTime;
-
-/** One-time code used to reset a forgotten password. Only the hash of the code is stored. */
+/** One-time code used to reset a forgotten password (row of user_tokens with purpose PASSWORD_RESET). Only the hash of the code is stored. */
 @Entity
-@Table(name = "password_reset_tokens", indexes = @Index(name = "idx_reset_user", columnList = "user_id"))
+@DiscriminatorValue("PASSWORD_RESET")
 @Getter
 @Setter
 @NoArgsConstructor
-public class PasswordResetToken {
+public class PasswordResetToken extends AuthToken {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(name = "user_id", nullable = false)
-    private Long userId;
-
-    @Column(name = "code_hash", nullable = false, length = 255)
+    @Column(name = "code_hash", length = 255)
     private String codeHash;
 
-    @Column(name = "expires_at", nullable = false)
-    private LocalDateTime expiresAt;
+    @Column(name = "attempts")
+    private Integer attempts = 0;
 
-    @Column(nullable = false)
-    private int attempts = 0;
+    @Column(name = "used")
+    private Boolean used = false;
 
-    @Column(nullable = false)
-    private boolean used = false;
+    public int getAttempts() {
+        return attempts == null ? 0 : attempts;
+    }
 
-    @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    public void setAttempts(int attempts) {
+        this.attempts = attempts;
+    }
 
-    @PrePersist
-    protected void onCreate() {
-        createdAt = LocalDateTime.now();
+    public boolean isUsed() {
+        return Boolean.TRUE.equals(used);
+    }
+
+    public void setUsed(boolean used) {
+        this.used = used;
     }
 }

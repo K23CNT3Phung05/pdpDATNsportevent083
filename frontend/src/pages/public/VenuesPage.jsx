@@ -7,9 +7,9 @@ import { http } from '../../services/http';
 import { venueImage, venueImageFallback } from '../../utils/sportImages';
 import { VenueMapButton, formatKm, km, useAutoLocation, useMyLocation } from '../../components/maps';
 import { PROVINCES } from '../../utils/provinces';
+import { today } from '../../utils/date';
 
 const asList = (v) => (Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : []);
-const todayIso = () => new Date().toLocaleDateString('en-CA');
 const SORTS = [['default', 'Đề xuất'], ['price', 'Giá thấp nhất'], ['deal', 'Giảm nhiều nhất'], ['rating', 'Đánh giá cao'], ['near', 'Gần tôi']];
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase();
 
@@ -17,12 +17,12 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').rep
 export default function VenuesPage() {
   const navigate = useNavigate();
   const toast = useToast();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, viewOnly } = useAuth();
   const [params, setParams] = useSearchParams();
   const legacyId = params.get('venueId');
   const sport = params.get('sport') || '';
   const q = params.get('q') || '';
-  const date = params.get('date') || todayIso();
+  const date = params.get('date') || today();
   const sortParam = params.get('sort') || '';
   const area = params.get('area') || '';
   const dealsOnly = params.get('deals') === '1';
@@ -49,7 +49,7 @@ export default function VenuesPage() {
     http.get('/venues', { auth: false }).then((d) => setVenues(asList(d))).catch(() => setVenues([]));
     http.get('/sports', { auth: false }).then((d) => setSports(asList(d))).catch(() => {});
   }, []);
-  useEffect(() => { if (isAuthenticated) http.get('/favorites').then((d) => setFavs(new Set(asList(d).map(Number)))).catch(() => {}); }, [isAuthenticated]);
+  useEffect(() => { if (isAuthenticated && !viewOnly) http.get('/favorites').then((d) => setFavs(new Set(asList(d).map(Number)))).catch(() => {}); }, [isAuthenticated, viewOnly]);
   useEffect(() => { const t = setTimeout(() => text !== q && set({ q: text.trim() }), 300); return () => clearTimeout(t); }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // That day's price list for every venue in one request, so cards show the real "from" price and discount.
@@ -133,7 +133,7 @@ export default function VenuesPage() {
           <div className="control-wrap venue-filter-search" style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
             <Search size={17} /><input className="control" style={{ paddingLeft: 42 }} placeholder="Tên sân, đường, quận..." aria-label="Tìm sân" value={text} onChange={(e) => setText(e.target.value)} />
           </div>
-          <input type="date" className="control" aria-label="Ngày chơi" min={todayIso()} value={date} onChange={(e) => set({ date: e.target.value === todayIso() ? '' : e.target.value })} />
+          <input type="date" className="control" aria-label="Ngày chơi" min={today()} value={date} onChange={(e) => set({ date: e.target.value === today() ? '' : e.target.value })} />
           <select className="control" aria-label="Khu vực" value={area} onChange={(e) => set({ area: e.target.value })}>
             <option value="">Mọi tỉnh thành</option>
             <optgroup label="Có sân">
@@ -170,7 +170,7 @@ export default function VenuesPage() {
           {me && sort === 'near' && ' · sắp theo khoảng cách từ vị trí của bạn'}
           {!me && geo.state === 'denied' && ' · bật quyền vị trí để xem sân gần bạn'}
         </span>
-        {filtered && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setText(''); setParams(date !== todayIso() ? { date } : {}, { replace: true }); }}><X size={14} /> Xóa bộ lọc</button>}
+        {filtered && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setText(''); setParams(date !== today() ? { date } : {}, { replace: true }); }}><X size={14} /> Xóa bộ lọc</button>}
       </div>
 
       {venues === null ? (
@@ -184,14 +184,14 @@ export default function VenuesPage() {
             const priced = Number(v.pricePerHour) > 0;
             return (
               <Reveal key={v.id} delay={Math.min(i, 8) * 40}>
-                <Link to={`/venues/${v.id}${date !== todayIso() ? `?date=${date}` : ''}`} className="card card-hover" style={{ display: 'grid', overflow: 'hidden', height: '100%' }}>
+                <Link to={`/venues/${v.id}${date !== today() ? `?date=${date}` : ''}`} className="card card-hover" style={{ display: 'grid', overflow: 'hidden', height: '100%' }}>
                   <div className="media" style={{ height: 185 }}>
                     <img src={venueImage(v)} alt="" loading="lazy" onError={venueImageFallback(v)} />
                     {d?.off > 0 && <span className="deal-badge"><BadgePercent size={13} /> Giảm đến {d.off}%</span>}
-                    <button type="button" className={`icon-btn${favs.has(v.id) ? ' is-fav' : ''}`} aria-label={favs.has(v.id) ? 'Bỏ yêu thích' : 'Yêu thích'} aria-pressed={favs.has(v.id)} onClick={(e) => toggleFav(e, v)}
+                    {!viewOnly && <button type="button" className={`icon-btn${favs.has(v.id) ? ' is-fav' : ''}`} aria-label={favs.has(v.id) ? 'Bỏ yêu thích' : 'Yêu thích'} aria-pressed={favs.has(v.id)} onClick={(e) => toggleFav(e, v)}
                       style={{ position: 'absolute', right: 10, top: 10, width: 38, height: 38, borderRadius: 12, background: 'rgba(255,255,255,.92)', color: favs.has(v.id) ? '#e11d48' : 'var(--ink-2)' }}>
                       <Heart size={18} fill={favs.has(v.id) ? 'currentColor' : 'none'} />
-                    </button>
+                    </button>}
                     <span className="badge" style={{ position: 'absolute', left: 12, bottom: 12, background: 'rgba(11,26,48,.78)', color: '#fff', border: '1px solid rgba(217,178,106,.45)' }}>{v.sportName || v.sport}</span>
                     {v._km != null && <span className="badge" style={{ position: 'absolute', right: 12, bottom: 12, background: '#fff' }}><Navigation size={11} /> {formatKm(v._km)}</span>}
                   </div>

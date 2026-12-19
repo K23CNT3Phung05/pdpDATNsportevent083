@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BadgePercent, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { Alert, Button, EmptyState, Field, Modal, Skeleton, formatVnd, useToast } from './ui';
 import { http } from '../services/http';
+import { plusDays } from '../utils/date';
 
 const DAYS = [[1, 'T2'], [2, 'T3'], [3, 'T4'], [4, 'T5'], [5, 'T6'], [6, 'T7'], [7, 'CN']];
 const PRESETS = [
@@ -33,9 +34,7 @@ export default function PriceRulesManager({ venues = [] }) {
     const d = new Date();
     const want = previewDay === 'weekend' ? 6 : 1;
     while (d.getDay() !== want) d.setDate(d.getDate() + 1);
-    d.setDate(d.getDate() + 7);
-    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-    return d.toISOString().slice(0, 10);
+    return plusDays(7, d);
   }, [previewDay]);
 
   const load = async () => {

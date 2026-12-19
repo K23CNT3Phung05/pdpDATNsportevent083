@@ -4,6 +4,7 @@ import { Building2, Flag, Handshake, Home, LayoutDashboard, LogOut, Menu, Messag
 import { signOut as signOutSession } from '../services/http';
 import { http } from '../services/http';
 import NotificationBell from '../components/NotificationBell';
+import ChatWidget from '../components/ChatWidget';
 import '../styles/admin.css';
 
 const navItems = [
@@ -89,6 +90,7 @@ export default function MainLayout() {
           </div>
         </header>
         <main className="admin-main"><Outlet /></main>
+        <ChatWidget />
       </div>
     </div>
   );

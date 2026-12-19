@@ -7,7 +7,9 @@ import {
 import { Alert, Button, EmptyState, Field, Modal, Reveal, Skeleton, formatHourDate, formatVnd, timeAgo, useToast } from '../../components/ui';
 import { initials, useAuth } from '../../context/AuthContext';
 import { http } from '../../services/http';
+import { plusDays, today } from '../../utils/date';
 import ImagePicker from '../../components/ImagePicker';
+import { LocationPicker, hasCoords } from '../../components/maps';
 import ReasonField from '../../components/ReasonField';
 import { ComplaintConversation } from '../../components/ComplaintThread';
 import { COMPLAINT_STATUS } from '../owner/ownerShared';
@@ -27,9 +29,7 @@ const TABS = [
 const RENTAL_STATUS = { PENDING: ['Chờ chủ sân duyệt', 'badge-warn'], APPROVED: ['Đã giữ sân', 'badge-ok'], REJECTED: ['Chủ sân từ chối', 'badge-danger'], CANCELLED: ['Đã hủy', ''] };
 const REJECT_REASONS = ['Thiếu thông tin thành viên', 'Không đúng hạng mục', 'Giải đã đủ đội', 'Trùng đội đã đăng ký'];
 
-const today = () => new Date().toISOString().slice(0, 10);
-const plusDays = (n) => new Date(Date.now() + 86400000 * n).toISOString().slice(0, 10);
-const emptyTour = () => ({ name: '', sport: 'Bóng đá', location: '', startDate: plusDays(14), endDate: plusDays(21), maxTeams: 16, fee: 1000000, categories: 'Sân 7 người', description: '', rules: '', prizes: '', imageUrl: '' });
+const emptyTour = () => ({ name: '', sport: 'Bóng đá', location: '', lat: '', lng: '', startDate: plusDays(14), endDate: plusDays(21), maxTeams: 16, fee: 1000000, categories: 'Sân 7 người', description: '', rules: '', prizes: '', imageUrl: '' });
 const fmtTime = (v) => formatHourDate(v);
 const isPaid = (r) => r.paymentStatus === 'SUCCESS';
 
@@ -176,9 +176,15 @@ export default function OrganizerDashboardPage() {
     e.preventDefault();
     const d = tourForm.data;
     if (d.endDate < d.startDate) { setFormError('Ngày kết thúc phải sau ngày bắt đầu.'); return; }
+    if (!String(d.location || '').trim()) { setFormError('Vui lòng nhập địa điểm thi đấu.'); return; }
+    if (!hasCoords({ lat: d.lat, lng: d.lng })) { setFormError('Vui lòng ghim vị trí sân thi đấu trên bản đồ để các đội tìm đường.'); return; }
     setBusy(true); setFormError('');
     try {
-      const body = { ...d, maxTeams: Number(d.maxTeams), fee: Number(d.fee || 0), categories: Array.isArray(d.categories) ? d.categories.join(', ') : d.categories };
+      const { lat, lng, ...rest } = d;
+      const body = {
+        ...rest, location: d.location.trim(), latitude: Number(lat), longitude: Number(lng),
+        maxTeams: Number(d.maxTeams), fee: Number(d.fee || 0), categories: Array.isArray(d.categories) ? d.categories.join(', ') : d.categories,
+      };
       const saved = tourForm.mode === 'create' ? await http.post('/tournaments', body) : await http.put(`/tournaments/${tour.id}`, body);
       toast.success(tourForm.mode === 'create' ? 'Đã tạo giải và mở đăng ký' : 'Đã lưu thông tin giải', d.name);
       setTourForm(null);
@@ -214,19 +220,31 @@ export default function OrganizerDashboardPage() {
     return [...allVenues].filter((v) => Number(v.pricePerHour) > 0 && (v.slots || []).length)
       .sort((a, b) => Number(String(b.sportName || '').toLowerCase() === sport) - Number(String(a.sportName || '').toLowerCase() === sport) || String(a.name).localeCompare(String(b.name), 'vi'));
   }, [allVenues, tour?.sport]);
+  const pinVenues = useMemo(() => {
+    const sport = String(tourForm?.data?.sport || '').toLowerCase();
+    return allVenues.filter((v) => hasCoords(v))
+      .sort((a, b) => Number(String(b.sportName || '').toLowerCase() === sport) - Number(String(a.sportName || '').toLowerCase() === sport) || String(a.name).localeCompare(String(b.name), 'vi'));
+  }, [allVenues, tourForm?.data?.sport]);
   const openRental = () => {
     const first = venueChoices[0];
     const start = tour.startDate < today() ? today() : tour.startDate;
     setFormError('');
-    setRentalForm({ venueId: first ? String(first.id) : '', playDate: start, timeSlot: '', matchLabel: '', note: '' });
+    setRentalForm({ venueId: first ? String(first.id) : '', playDate: start, timeSlots: [], matchLabel: '', note: '' });
   };
+  const freeRentalSlots = (rentalSlots || []).filter((s) => !s.booked && !s.past).map((s) => s.slot);
+  const toggleRentalSlot = (slot) => setRentalForm((f) => ({
+    ...f, timeSlots: f.timeSlots.includes(slot) ? f.timeSlots.filter((x) => x !== slot) : [...f.timeSlots, slot],
+  }));
+  const rentalTotal = (rentalSlots || []).filter((s) => rentalForm?.timeSlots.includes(s.slot)).reduce((sum, s) => sum + Number(s.finalPrice || 0), 0);
   const sendRental = async (e) => {
     e.preventDefault();
-    if (!rentalForm.timeSlot) { setFormError('Chọn một khung giờ còn trống.'); return; }
+    if (!rentalForm.timeSlots.length) { setFormError('Chọn ít nhất một khung giờ còn trống.'); return; }
     setBusy(true); setFormError('');
     try {
-      await http.post('/organizer/rental-requests', { ...rentalForm, venueId: Number(rentalForm.venueId), tournamentId: tour.id });
-      toast.success('Đã gửi yêu cầu thuê sân', 'Chủ sân sẽ duyệt và báo giá qua thông báo.');
+      // Keep the day's order so the owner reads the slots from morning to night.
+      const timeSlots = freeRentalSlots.filter((s) => rentalForm.timeSlots.includes(s));
+      await http.post('/organizer/rental-requests', { ...rentalForm, timeSlots, venueId: Number(rentalForm.venueId), tournamentId: tour.id });
+      toast.success(timeSlots.length > 1 ? `Đã gửi yêu cầu thuê ${timeSlots.length} khung giờ` : 'Đã gửi yêu cầu thuê sân', 'Chủ sân sẽ duyệt và báo giá qua thông báo.');
       setRentalForm(null); await loadRentals();
     } catch (err) { setFormError(err.message); } finally { setBusy(false); }
   };
@@ -565,7 +583,7 @@ export default function OrganizerDashboardPage() {
                       <div><h3 className="h3">{tour.name}</h3><p className="muted" style={{ fontSize: 13.5 }}>{tour.location} · {new Date(tour.startDate).toLocaleDateString('vi-VN')} – {new Date(tour.endDate).toLocaleDateString('vi-VN')} · {formatVnd(fee)}/đội</p></div>
                       <div className="row" style={{ '--row-gap': '8px' }}>
                         <Link to={`/tournaments/${tour.id}`} className="btn btn-ghost btn-sm"><Eye size={15} /> Xem công khai</Link>
-                        <Button size="sm" variant="soft" icon={Pencil} onClick={() => { setFormError(''); setTourForm({ mode: 'edit', data: { ...emptyTour(), ...tour, categories: (tour.categories || []).join(', '), imageUrl: tour.imageUrl || tour.image || '' } }); }}>Sửa thông tin</Button>
+                        <Button size="sm" variant="soft" icon={Pencil} onClick={() => { setFormError(''); setTourForm({ mode: 'edit', data: { ...emptyTour(), ...tour, lat: tour.lat ?? '', lng: tour.lng ?? '', categories: (tour.categories || []).join(', '), imageUrl: tour.imageUrl || tour.image || '' } }); }}>Sửa thông tin</Button>
                       </div>
                     </div>
                     {tour.status === 'PENDING' && <Alert tone="warn">Giải đang chờ quản trị viên duyệt.</Alert>}
@@ -594,27 +612,40 @@ export default function OrganizerDashboardPage() {
             <Alert tone="danger">{formError}</Alert>
             <div className="form-grid-2">
               <Field label="Sân" htmlFor="rt-venue">
-                <select id="rt-venue" className="control" value={rentalForm.venueId} onChange={(e) => setRentalForm({ ...rentalForm, venueId: e.target.value, timeSlot: '' })} required>
+                <select id="rt-venue" className="control" value={rentalForm.venueId} onChange={(e) => setRentalForm({ ...rentalForm, venueId: e.target.value, timeSlots: [] })} required>
                   {venueChoices.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.sportName}{v.provinceName ? ` · ${v.provinceName}` : ''}</option>)}
                 </select>
               </Field>
               <Field label="Ngày thi đấu" htmlFor="rt-date" hint={`Trong thời gian giải: ${new Date(tour.startDate).toLocaleDateString('vi-VN')} – ${new Date(tour.endDate).toLocaleDateString('vi-VN')}`}>
-                <input id="rt-date" type="date" className="control" min={tour.startDate < today() ? today() : tour.startDate} max={tour.endDate} value={rentalForm.playDate} onChange={(e) => setRentalForm({ ...rentalForm, playDate: e.target.value, timeSlot: '' })} required />
+                <input id="rt-date" type="date" className="control" min={tour.startDate < today() ? today() : tour.startDate} max={tour.endDate} value={rentalForm.playDate} onChange={(e) => setRentalForm({ ...rentalForm, playDate: e.target.value, timeSlots: [] })} required />
               </Field>
             </div>
             <div>
-              <strong style={{ fontSize: 14, display: 'block', marginBottom: 8 }}>Khung giờ</strong>
+              <div className="row" style={{ '--row-gap': '8px', justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: 8 }}>
+                <strong style={{ fontSize: 14 }}>Khung giờ <span className="muted" style={{ fontWeight: 400 }}>· chọn một hoặc nhiều khung</span></strong>
+                {freeRentalSlots.length > 1 && (
+                  <div className="row" style={{ '--row-gap': '6px' }}>
+                    <Button size="sm" variant="ghost" onClick={() => setRentalForm({ ...rentalForm, timeSlots: freeRentalSlots })}>Cả ngày ({freeRentalSlots.length} khung)</Button>
+                    {rentalForm.timeSlots.length > 0 && <Button size="sm" variant="ghost" onClick={() => setRentalForm({ ...rentalForm, timeSlots: [] })}>Bỏ chọn</Button>}
+                  </div>
+                )}
+              </div>
               {rentalSlots === null ? <Skeleton height={60} radius={14} /> : rentalSlots.length === 0 ? <Alert tone="warn">Sân chưa mở khung giờ cho ngày này.</Alert> : (
                 <div className="slot-grid">
                   {rentalSlots.map((s) => {
                     const off = s.booked || s.past;
                     return (
-                      <button key={s.slot} type="button" className="slot" disabled={off} aria-pressed={rentalForm.timeSlot === s.slot} onClick={() => setRentalForm({ ...rentalForm, timeSlot: s.slot })}>
+                      <button key={s.slot} type="button" className="slot" disabled={off} aria-pressed={rentalForm.timeSlots.includes(s.slot)} onClick={() => toggleRentalSlot(s.slot)}>
                         <b>{s.slot}</b><span>{off ? (s.past ? 'Đã qua' : s.blocked ? 'Tạm khóa' : 'Đã kín') : formatVnd(s.finalPrice)}</span>
                       </button>
                     );
                   })}
                 </div>
+              )}
+              {rentalForm.timeSlots.length > 0 && (
+                <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
+                  Đã chọn <strong style={{ color: 'var(--ink)' }}>{rentalForm.timeSlots.length} khung</strong> · giá niêm yết {formatVnd(rentalTotal)}. Chủ sân có thể chốt giá khác cho giải.
+                </p>
               )}
             </div>
             <Field label="Trận đấu" htmlFor="rt-match" hint="Ví dụ: Bán kết 1 · FC A vs FC B">
@@ -687,7 +718,22 @@ export default function OrganizerDashboardPage() {
               <Field label="Ngày bắt đầu *" htmlFor="tf-start"><input id="tf-start" type="date" min={tourForm.mode === 'create' ? today() : undefined} required className="control" value={tourForm.data.startDate} onChange={(e) => setTF({ startDate: e.target.value })} /></Field>
               <Field label="Ngày kết thúc *" htmlFor="tf-end"><input id="tf-end" type="date" required className="control" value={tourForm.data.endDate} onChange={(e) => setTF({ endDate: e.target.value })} /></Field>
             </div>
-            <Field label="Địa điểm thi đấu" htmlFor="tf-loc"><input id="tf-loc" className="control" value={tourForm.data.location} onChange={(e) => setTF({ location: e.target.value })} /></Field>
+            {pinVenues.length > 0 && (
+              <Field label="Thi đấu tại sân trên SportEvent" htmlFor="tf-venue" hint="Chọn sân thì địa điểm và vị trí bản đồ tự điền. Thi đấu nơi khác thì nhập và ghim bên dưới.">
+                <select id="tf-venue" className="control" value=""
+                  onChange={(e) => { const v = pinVenues.find((x) => String(x.id) === e.target.value); if (v) setTF({ location: [v.name, v.address].filter(Boolean).join(', '), lat: v.lat, lng: v.lng }); }}>
+                  <option value="">Chọn sân...</option>
+                  {pinVenues.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.sportName}{v.provinceName ? ` · ${v.provinceName}` : ''}</option>)}
+                </select>
+              </Field>
+            )}
+            <Field label="Địa điểm thi đấu *" htmlFor="tf-loc" hint="Tên sân và địa chỉ, ví dụ: Sân Hoa Lư, 2 Đinh Tiên Hoàng, Quận 1">
+              <input id="tf-loc" required maxLength={255} className="control" value={tourForm.data.location} onChange={(e) => setTF({ location: e.target.value })} />
+            </Field>
+            <Field label="Vị trí sân thi đấu trên bản đồ *" hint="Tìm theo địa chỉ hoặc bấm/kéo ghim tới đúng cổng sân. Các đội dùng vị trí này để chỉ đường và tìm sân tập gần đó.">
+              <LocationPicker address={tourForm.data.location} value={{ lat: tourForm.data.lat, lng: tourForm.data.lng }}
+                onChange={(p) => { setFormError(''); setTF({ lat: p.lat, lng: p.lng }); }} />
+            </Field>
             <Field label="Hạng mục" htmlFor="tf-cat" hint="Cách nhau bằng dấu phẩy, ví dụ: Đôi nam, Đôi nữ"><input id="tf-cat" className="control" value={tourForm.data.categories} onChange={(e) => setTF({ categories: e.target.value })} /></Field>
             <Field label="Giới thiệu" htmlFor="tf-desc"><textarea id="tf-desc" rows={3} className="control" value={tourForm.data.description || ''} onChange={(e) => setTF({ description: e.target.value })} /></Field>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>

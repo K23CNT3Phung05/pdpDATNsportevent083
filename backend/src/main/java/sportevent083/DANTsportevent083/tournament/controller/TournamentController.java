@@ -101,6 +101,13 @@ public class TournamentController {
         return ResponseEntity.ok(tournamentService.updateRegistrationStatus(regId, email, request.status(), request.reason()));
     }
 
+    /** The team withdraws its own registration before the list is locked. */
+    @DeleteMapping("/registrations/{regId}")
+    public ResponseEntity<Void> withdrawRegistration(Authentication authentication, @PathVariable Long regId) {
+        tournamentService.withdrawRegistration(regId, requireAuthenticatedUser(authentication));
+        return ResponseEntity.noContent().build();
+    }
+
     @PatchMapping("/registrations/{regId}/payment-status")
     public ResponseEntity<TournamentRegistrationResponse> updateRegistrationPaymentStatus(
             Authentication authentication,

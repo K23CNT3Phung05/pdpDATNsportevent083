@@ -44,7 +44,9 @@ public record VenueResponse(
         /** Percent of the court price transferred upfront; 0 when the venue takes payment at the counter. */
         int depositPercent,
         /** The owner has a bank account set up, so customers can pay by VietQR transfer. */
-        boolean acceptsTransfer
+        boolean acceptsTransfer,
+        /** Customers may use SportEvent vouchers at this venue. */
+        boolean acceptsPlatformVouchers
 ) {
     public static VenueResponse from(Venue venue) {
         return from(venue, (String) null);
@@ -103,7 +105,8 @@ public record VenueResponse(
                 venue.courtList(),
                 venue.getContactPhone() != null && !venue.getContactPhone().isBlank() ? venue.getContactPhone() : ownerPhone,
                 acceptsTransfer ? venue.depositPercentOrZero() : 0,
-                acceptsTransfer
+                acceptsTransfer,
+                venue.takesPlatformVouchers()
         );
     }
 }

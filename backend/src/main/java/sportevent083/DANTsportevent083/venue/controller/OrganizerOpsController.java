@@ -24,7 +24,7 @@ public class OrganizerOpsController {
     }
 
     @PostMapping("/rental-requests")
-    public RentalView request(Authentication auth, @RequestBody RentalRequest request) {
+    public List<RentalView> request(Authentication auth, @RequestBody RentalRequest request) {
         return ops.requestRental(auth.getName(), request);
     }
 

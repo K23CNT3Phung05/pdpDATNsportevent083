@@ -116,7 +116,7 @@ public class BookingAuditListener {
             List<String> names = jdbc.queryForList("select full_name from users where lower(email) = lower(?)", String.class, email);
             name = names.isEmpty() ? email : names.get(0);
         }
-        jdbc.update("insert into booking_logs (booking_id, actor_email, actor_name, action, detail, created_at) values (?, ?, ?, ?, ?, ?)",
+        jdbc.update("insert into activity_logs (log_type, booking_id, actor_email, actor_name, action, detail, created_at) values ('BOOKING', ?, ?, ?, ?, ?, ?)",
                 bookingId, email, cut(name, 120), action, detail == null ? null : cut(detail, 400), Timestamp.valueOf(LocalDateTime.now()));
     }
 }

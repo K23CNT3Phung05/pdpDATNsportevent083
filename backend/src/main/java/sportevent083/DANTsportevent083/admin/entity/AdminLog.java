@@ -1,48 +1,31 @@
 package sportevent083.DANTsportevent083.admin.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
-import java.time.LocalDateTime;
+import sportevent083.DANTsportevent083.common.entity.ActivityLog;
 
+/** An action of the administrator, stored in activity_logs with log_type ADMIN. */
 @Entity
-@Table(name = "admin_logs")
-public class AdminLog {
+@DiscriminatorValue("ADMIN")
+public class AdminLog extends ActivityLog {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(nullable = false)
+    @Column(name = "actor_id")
     private Long adminId;
-
-    @Column(nullable = false)
-    private String action; //
-
-    @Column(length = 500)
-    private String description;
-
-    @Column(name = "created_at", nullable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
 
     public AdminLog() {}
 
     public AdminLog(Long adminId, String action, String description) {
         this.adminId = adminId;
-        this.action = action;
-        this.description = description;
+        setAction(action);
+        setDetail(description);
     }
-
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
 
     public Long getAdminId() { return adminId; }
     public void setAdminId(Long adminId) { this.adminId = adminId; }
+    public String getDescription() { return getDetail(); }
+    public void setDescription(String description) { setDetail(description); }
 
-    public String getAction() { return action; }
-    public void setAction(String action) { this.action = action; }
-
-    public String getDescription() { return description; }
-    public void setDescription(String description) { this.description = description; }
-
-    public LocalDateTime getCreatedAt() { return createdAt; }
-    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    @Override
+    @JsonIgnore
+    public String getDetail() { return super.getDetail(); }
 }

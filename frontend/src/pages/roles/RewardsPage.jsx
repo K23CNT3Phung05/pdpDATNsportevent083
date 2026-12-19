@@ -197,7 +197,7 @@ export default function RewardsPage() {
           })}
         </div>
         <Alert tone="info">
-          <strong>Cách tính điểm:</strong> 1 điểm cho mỗi {formatVnd(data.pointUnit)} của lịch đặt đã hoàn thành và thanh toán, nhân hệ số hạng. Voucher giảm vào tiền sân, mỗi lịch dùng 1 voucher; hủy lịch thì voucher được hoàn lại ví nếu còn hạn.
+          <strong>Cách tính điểm:</strong> 1 điểm cho mỗi {formatVnd(data.pointUnit)} của lịch đặt đã hoàn thành và thanh toán, nhân hệ số hạng. Voucher giảm vào tiền sân, mỗi lịch dùng 1 voucher, áp dụng tại các sân tham gia chương trình ưu đãi SportEvent (SportEvent bù phần giảm cho chủ sân); voucher chào mừng chỉ dùng cho lịch đặt đầu tiên; hủy lịch thì voucher được hoàn lại ví nếu còn hạn.
         </Alert>
       </Reveal>
 

@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { KeyRound, UserRound } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { http } from '../../services/http';
 import { Button, Field, useToast } from '../../components/ui';
 
 const pickMe = (p = {}) => ({ fullName: p.fullName || '', email: p.email || '', phone: p.phone || '' });
 
-/** The administrator's own account: name, contact and password. */
-export default function AdminAccountPage() {
+/** Own account (name, contact, password) for admins and organizers, who have no customer profile. */
+export default function AccountPage() {
   const toast = useToast();
+  const { role, roleLabel } = useAuth();
+  const isAdmin = role === 'ADMIN';
   const [me, setMe] = useState(pickMe());
   const [pwd, setPwd] = useState({ currentPassword: '', newPassword: '', confirm: '' });
   const [saving, setSaving] = useState('');
@@ -45,11 +48,11 @@ export default function AdminAccountPage() {
   };
 
   return (
-    <div className="stack" style={{ '--stack-gap': '18px', maxWidth: 980 }}>
+    <div className={`stack${isAdmin ? '' : ' container page'}`} style={{ '--stack-gap': '18px', maxWidth: 980 }}>
       <div>
         <span className="eyebrow-tag">Tài khoản của tôi</span>
-        <h1 className="h2" style={{ marginTop: 6 }}>{me.fullName || 'Quản trị viên'}</h1>
-        <p className="muted" style={{ fontSize: 14 }}>Thông tin đăng nhập của tài khoản quản trị. Nên đổi mật khẩu mặc định ngay sau khi triển khai.</p>
+        <h1 className="h2" style={{ marginTop: 6 }}>{me.fullName || roleLabel}</h1>
+        <p className="muted" style={{ fontSize: 14 }}>Thông tin đăng nhập của tài khoản {roleLabel.toLowerCase()}.{isAdmin && ' Nên đổi mật khẩu mặc định ngay sau khi triển khai.'}</p>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 18, alignItems: 'start' }}>

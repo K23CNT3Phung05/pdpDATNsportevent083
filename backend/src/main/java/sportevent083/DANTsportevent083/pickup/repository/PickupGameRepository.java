@@ -17,6 +17,4 @@ public interface PickupGameRepository extends JpaRepository<PickupGame, Long> {
     Optional<PickupGame> findFirstByBookingIdAndStatusIn(Long bookingId, Collection<PickupGame.Status> statuses);
 
     List<PickupGame> findByBookingId(Long bookingId);
-
-    List<PickupGame> findByVenueIdAndPlayDateGreaterThanEqualAndStatusIn(Long venueId, LocalDate from, Collection<PickupGame.Status> statuses);
 }

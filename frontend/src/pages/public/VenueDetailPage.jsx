@@ -13,20 +13,15 @@ import { VenueMapButton } from '../../components/maps';
 import { useAuth } from '../../context/AuthContext';
 import { http } from '../../services/http';
 import { venueImage, venueImageFallback } from '../../utils/sportImages';
+import { ymd } from '../../utils/date';
 
 const DAY_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-
-const isoDate = (d) => {
-  const x = new Date(d);
-  x.setMinutes(x.getMinutes() - x.getTimezoneOffset());
-  return x.toISOString().slice(0, 10);
-};
 
 function nextDays(count = 14) {
   const today = new Date();
   return Array.from({ length: count }, (_, i) => {
     const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
-    return { iso: isoDate(d), dow: d.getDay(), day: d.getDate(), month: d.getMonth() + 1, label: i === 0 ? 'Hôm nay' : i === 1 ? 'Ngày mai' : `Th${d.getMonth() + 1}` };
+    return { iso: ymd(d), dow: d.getDay(), day: d.getDate(), month: d.getMonth() + 1, label: i === 0 ? 'Hôm nay' : i === 1 ? 'Ngày mai' : `Th${d.getMonth() + 1}` };
   });
 }
 
@@ -53,9 +48,9 @@ export default function VenueDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { user, isAuthenticated: signedIn, role } = useAuth();
-  // Court owners open this page only as a preview of what customers see, so they never book or redeem here.
-  const ownerPreview = role === 'OWNER';
+  const { user, isAuthenticated: signedIn, viewOnly, roleLabel } = useAuth();
+  // Owners, organizers and admins see this page as a preview of what customers see: they never book or redeem here.
+  const ownerPreview = viewOnly;
   const isAuthenticated = signedIn && !ownerPreview;
 
   const [venue, setVenue] = useState(null);
@@ -218,7 +213,6 @@ export default function VenueDetailPage() {
 
   const weekendRule = pricing?.rules?.find((r) => r.days?.length && r.days.every((d) => d >= 6));
   const courtForVoucher = quote?.courtPrice ?? selected?.finalPrice ?? 0;
-  const pickedVoucher = vouchers.find((v) => v.code === voucherCode);
 
   const voucherReason = (v) => {
     if (!slot) return 'Chọn khung giờ để kiểm tra điều kiện';
@@ -558,7 +552,10 @@ export default function VenueDetailPage() {
                 </div>
               )}
 
-              {isAuthenticated && (
+              {isAuthenticated && venue.acceptsPlatformVouchers === false && (
+                <p className="muted" style={{ fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><Ticket size={16} /> Sân này chưa tham gia chương trình ưu đãi SportEvent nên chưa dùng được voucher.</p>
+              )}
+              {isAuthenticated && venue.acceptsPlatformVouchers !== false && (
                 <button type="button" className="row-between" onClick={() => setVoucherOpen(true)} style={{ width: '100%', padding: '12px 14px', border: '1px dashed var(--brand-400)', borderRadius: 14, background: 'var(--brand-50)', cursor: 'pointer', textAlign: 'left' }}>
                   <span className="row" style={{ '--row-gap': '10px' }}>
                     <Ticket size={18} className="text-brand" />
@@ -637,7 +634,7 @@ export default function VenueDetailPage() {
               <Alert tone="danger">{error}</Alert>
 
               {ownerPreview ? (
-                <Alert tone="info">Chế độ xem trước: tài khoản chủ sân không đặt sân. Khách hàng sẽ thấy nút đặt sân ở đây.</Alert>
+                <Alert tone="info">Chế độ xem trước: tài khoản {roleLabel.toLowerCase()} không đặt sân. Khách hàng sẽ thấy nút đặt sân ở đây.</Alert>
               ) : (
                 <div className="row" style={{ '--row-gap': '8px', alignItems: 'stretch' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -654,7 +651,7 @@ export default function VenueDetailPage() {
                   {venue.depositPercent > 0 || form.payment === 'BANK_TRANSFER'
                     ? 'Lịch xác nhận khi chủ sân nhận tiền. '
                     : 'Lịch được xác nhận ngay khi đặt. '}
-                  Bạn tự hủy được trước giờ chơi {cancelHours} tiếng (hoặc trong 15 phút sau khi đặt); tiền đã trả được chủ sân hoàn lại.
+                  Bạn tự hủy được trước giờ chơi {cancelHours} tiếng; tiền đã trả được chủ sân hoàn lại. Sát giờ hơn thì không tự hủy được (đặt nhầm thì hủy trong 15 phút sau khi đặt, chậm nhất 1 tiếng trước giờ chơi).
                 </p>
               )}
               {!signedIn && <p className="muted" style={{ fontSize: 12.5, textAlign: 'center' }}>Thành viên mới nhận ngay voucher 30.000đ và tích điểm mỗi lần đặt sân.</p>}

@@ -18,6 +18,14 @@ export const ROLE_HOME = {
   CUSTOMER: '/profile',
 };
 
+/** Each role keeps its own account page. */
+export const ACCOUNT_PATH = {
+  ADMIN: '/admin/account',
+  OWNER: '/owner/profile',
+  ORGANIZER: '/organizer/account',
+  CUSTOMER: '/profile',
+};
+
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(() => readSession());
   const [expired, setExpired] = useState(false);
@@ -79,7 +87,10 @@ export function AuthProvider({ children }) {
       role,
       roleLabel: ROLE_LABELS[role] || 'Thành viên',
       homePath: ROLE_HOME[role] || '/',
+      accountPath: ACCOUNT_PATH[role] || '/profile',
       isAuthenticated: Boolean(session?.token),
+      // Owners, organizers and admins browse the public pages but do not book, buy or join as players.
+      viewOnly: Boolean(session?.token) && role !== 'CUSTOMER',
       expired,
       acknowledgeExpired: () => setExpired(false),
       login,

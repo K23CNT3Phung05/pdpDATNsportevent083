@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Camera, CameraOff, Clock3, Phone, ScanLine, Search, Undo2, UserCheck, UserX, Wallet } from 'lucide-react';
+import { Camera, CameraOff, Clock3, ImageUp, Phone, ScanLine, Search, Undo2, UserCheck, UserX, Wallet } from 'lucide-react';
 import { Alert, Button, EmptyState, formatVnd, useToast } from '../../components/ui';
 import { http, unwrap } from '../../services/http';
+import { readQrFromFile } from '../../components/qrImage';
 import { BookingDetail, CHECKIN_EARLY_MINUTES, checkInTime, slotRange, today } from './ownerShared';
 
 const hhmm = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
@@ -126,6 +127,20 @@ export default function OwnerCheckInPage() {
     } catch (e) { setLookupError(e.message); } finally { setBusyId(null); }
   }, []);
   const scanner = useQrScanner(lookup);
+  // QR from a photo: a screenshot the customer sent over Zalo/Messenger, or a picture taken earlier.
+  const fileRef = useRef(null);
+  const scanFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    scanner.stop();
+    setResult(null); setLookupError(''); setBusyId('lookup');
+    try {
+      const text = await readQrFromFile(file);
+      if (!text) { setLookupError('Không đọc được mã QR trong ảnh. Chọn ảnh rõ hơn, chụp thẳng và đủ sáng, hoặc nhập mã lịch.'); setBusyId(null); return; }
+      await lookup(text);
+    } catch { setLookupError('Không mở được ảnh này. Hãy chọn ảnh PNG hoặc JPG.'); setBusyId(null); }
+  };
 
   const todays = useMemo(() => bookings
     .filter((b) => b.bookingDate === today() && b.status !== 'CANCELLED')
@@ -205,9 +220,13 @@ export default function OwnerCheckInPage() {
         <section className="card card-pad stack" style={{ '--stack-gap': '12px' }}>
           <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', '--row-gap': '8px' }}>
             <h2 className="h3 row" style={{ '--row-gap': '8px' }}><ScanLine size={18} /> Quét QR hoặc nhập mã</h2>
-            {scanner.active
-              ? <Button size="sm" variant="ghost" icon={CameraOff} onClick={scanner.stop}>Tắt camera</Button>
-              : <Button size="sm" variant="soft" icon={Camera} onClick={scanner.start}>Mở camera</Button>}
+            <div className="row" style={{ '--row-gap': '8px', flexWrap: 'wrap' }}>
+              {scanner.active
+                ? <Button size="sm" variant="ghost" icon={CameraOff} onClick={scanner.stop}>Tắt camera</Button>
+                : <Button size="sm" variant="soft" icon={Camera} onClick={scanner.start}>Mở camera</Button>}
+              <Button size="sm" variant="ghost" icon={ImageUp} onClick={() => fileRef.current?.click()}>Chọn ảnh QR</Button>
+              <input ref={fileRef} type="file" accept="image/*" hidden onChange={scanFile} aria-label="Chọn ảnh có mã QR" />
+            </div>
           </div>
           {/* The same <video> element stays mounted whether the camera is on or off, so the stream is never lost on re-render. */}
           <div className={`qr-viewport${scanner.active ? ' is-active' : ''}`} hidden={!scanner.active}>
@@ -215,7 +234,7 @@ export default function OwnerCheckInPage() {
             <span className="qr-frame" aria-hidden="true" />
             <canvas ref={scanner.canvasRef} hidden />
           </div>
-          {!scanner.active && <p className="muted" style={{ fontSize: 13.5 }}>Không bắt buộc. Khách mở mã QR ở mục “Lịch đặt” trên điện thoại; bấm “Mở camera” và đưa mã vào khung.</p>}
+          {!scanner.active && <p className="muted" style={{ fontSize: 13.5 }}>Không bắt buộc. Khách mở mã QR ở mục “Lịch đặt” trên điện thoại; bấm “Mở camera” và đưa mã vào khung, hoặc “Chọn ảnh QR” nếu khách gửi ảnh mã.</p>}
           {scanner.error && <Alert tone="warn">{scanner.error}</Alert>}
           <form className="row" style={{ '--row-gap': '8px' }} onSubmit={(e) => { e.preventDefault(); lookup(code); }}>
             <input className="control" style={{ flex: 1 }} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())}

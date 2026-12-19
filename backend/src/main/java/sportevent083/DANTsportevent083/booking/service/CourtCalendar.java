@@ -81,14 +81,6 @@ public class CourtCalendar {
             String label = start.format(HM) + " - " + end.format(HM);
             return blocks.stream().anyMatch(bl -> bl.getCourtNo() == null && (bl.covers(label) || overlapsLabel(bl.getTimeSlot(), start, end)));
         }
-
-        public Booking bookingOn(int courtNo, LocalTime start, LocalTime end) {
-            return bookings.stream()
-                    .filter(b -> b.getStatus() != BookingStatus.CANCELLED)
-                    .filter(b -> (b.getCourtNo() == null ? 1 : b.getCourtNo()) == courtNo)
-                    .filter(b -> b.getStartTime().isBefore(end) && b.getEndTime().isAfter(start))
-                    .findFirst().orElse(null);
-        }
     }
 
     public Day day(Venue venue, LocalDate date) {

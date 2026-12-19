@@ -6,8 +6,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import sportevent083.DANTsportevent083.ai.dto.AiConsultationRequest;
@@ -17,40 +17,55 @@ import sportevent083.DANTsportevent083.ai.dto.GeminiResponse;
 import sportevent083.DANTsportevent083.ai.entity.AiLog;
 import sportevent083.DANTsportevent083.ai.repository.AiLogRepository;
 import sportevent083.DANTsportevent083.booking.dto.BookingResponse;
-import sportevent083.DANTsportevent083.booking.service.CheckInService;
+import sportevent083.DANTsportevent083.booking.entity.Booking;
+import sportevent083.DANTsportevent083.booking.entity.BookingStatus;
+import sportevent083.DANTsportevent083.booking.repository.BookingRepository;
+import sportevent083.DANTsportevent083.payment.entity.PaymentStatus;
+import sportevent083.DANTsportevent083.promotion.dto.PromotionDtos.LoyaltySummary;
 import sportevent083.DANTsportevent083.promotion.service.LoyaltyService;
 import sportevent083.DANTsportevent083.sport.SportKeys;
 import sportevent083.DANTsportevent083.tournament.entity.Tournament;
 import sportevent083.DANTsportevent083.tournament.entity.TournamentStatus;
 import sportevent083.DANTsportevent083.tournament.repository.TournamentRepository;
 import sportevent083.DANTsportevent083.user.entity.User;
+import sportevent083.DANTsportevent083.user.entity.UserRole;
 import sportevent083.DANTsportevent083.user.repository.UserRepository;
 import sportevent083.DANTsportevent083.venue.entity.Venue;
 import sportevent083.DANTsportevent083.venue.entity.VenueStatus;
 import sportevent083.DANTsportevent083.venue.repository.VenueRepository;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * "Bé 2", the SportEvent assistant. It only talks about sport and this platform (finding and booking courts, prices,
- * cancelling, check-in, points, tournaments, the shop, becoming a partner) and answers from the live database.
- * Off-topic questions get a polite refusal. With a Gemini key the answer is written by Gemini under the same rules and
- * the same data; without one (or when Gemini fails) a rule-based reply is built here.
+ * The SportEvent chatbot, connected to Google Gemini.
+ *
+ * <p>Every question goes to Gemini together with (1) a system instruction holding the rules and the whole user guide
+ * ({@link AssistantGuide}), (2) the recent conversation as real chat turns, and (3) live data: venues that match the
+ * question, open tournaments, and the asker's own bookings, points or venues. Gemini keeps to sport and SportEvent by
+ * itself. Without a key, or when Gemini fails, the answer is built here from the same guide and data.
  */
 @Service
 public class GeminiAiService {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiAiService.class);
-
-    enum Topic { GREETING, PRICE, LOYALTY, CANCEL, RECURRING, CHECKIN, BOOKING, DEPOSIT, PICKUP, TOURNAMENT, LOCATION, SHOP, PARTNER, VENUE, SPORT_KNOWLEDGE, OFF_TOPIC }
+    static final String NAME = "Trợ lý SportEvent";
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEEE dd/MM/yyyy", new Locale("vi", "VN"));
+    private static final DateTimeFormatter DM = DateTimeFormatter.ofPattern("dd/MM");
+    private static final DateTimeFormatter HM = DateTimeFormatter.ofPattern("HH:mm");
 
     /** Sport aliases (normalized text) → stable sport key, and the Vietnamese name shown back. */
     private static final Map<String, String> SPORT_ALIASES = new LinkedHashMap<>();
@@ -81,11 +96,21 @@ public class GeminiAiService {
             Map.entry("da nang", "Đà Nẵng"), Map.entry("danang", "Đà Nẵng"), Map.entry("can tho", "Cần Thơ"),
             Map.entry("hai phong", "Hải Phòng"), Map.entry("hue", "Huế"));
 
-    /** Words that place a question inside our domain even when no specific topic matched. */
+    /** Words that place a question inside our domain when no guide section matched. */
     private static final List<String> DOMAIN_WORDS = List.of(
-            "san", "the thao", "the duc", "dat lich", "lich dat", "gio choi", "khung gio", "thanh toan", "voucher",
-            "diem", "giai", "doi bong", "tran", "thi dau", "cau thu", "vot", "bong", "choi", "tap", "huan luyen", "sportevent", "be 2",
-            "chu san", "check in", "checkin", "qr", "ma lich", "huy", "tai khoan", "dang nhap", "dang ky", "khuyen mai", "giam gia", "ban to chuc");
+            "san", "the thao", "the duc", "gio choi", "thanh toan", "tran", "cau thu", "bong", "choi", "tap", "huan luyen");
+    /** Sport know-how that only Gemini answers well. */
+    private static final List<String> KNOWLEDGE_WORDS = List.of(
+            "luat choi", "luat thi dau", "luat", "viet vi", "ky thuat", "cach cam vot", "cach choi", "meo choi", "khoi dong",
+            "chan thuong", "bai tap", "tap luyen", "dinh duong", "chien thuat", "doi hinh");
+    /** "Show me courts" is not meant when the question asks how to do something. */
+    private static final List<String> HOW_TO_WORDS = List.of(
+            "giai dau", "giai", "lam sao", "cach", "the nao", "huong dan", "mua", "dung cu", "thue vot", "huy", "coc", "check in",
+            "quy tac", "khoa", "doanh thu", "them san", "sua san");
+    /** The asker wants their own records. */
+    private static final List<String> PERSONAL_WORDS = List.of(
+            "lich cua toi", "lich cua minh", "toi da dat", "minh da dat", "lich sap toi", "lich hom nay", "diem cua toi", "diem cua minh",
+            "toi co bao nhieu diem", "hang cua toi", "voucher cua toi", "san cua toi", "giai cua toi");
 
     private static final Pattern MAX_PRICE = Pattern.compile("(duoi|toi da|khong qua|it hon|re hon|<)\\s*(\\d{2,7})\\s*(k|nghin|ngan|000|d|dong)?");
 
@@ -94,44 +119,49 @@ public class GeminiAiService {
     private final VenueRepository venueRepository;
     private final TournamentRepository tournamentRepository;
     private final UserRepository userRepository;
+    private final BookingRepository bookingRepository;
+    private final LoyaltyService loyaltyService;
 
     @Value("${gemini.api.key:}")
     private String geminiApiKey;
-
-    @Value("${gemini.api.url:https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent}")
+    @Value("${gemini.model:gemini-3.8-flash}")
+    private String geminiModel = "gemini-3.8-flash";
+    /** Full endpoint override (e.g. a proxy); empty means the official endpoint for {@link #geminiModel}. */
+    @Value("${gemini.api.url:}")
     private String geminiApiUrl;
-
     @Value("${app.booking.cancel-before-hours:3}")
-    private int cancelBeforeHours;
-
+    private int cancelBeforeHours = 3;
     @Value("${app.booking.hold-minutes:10}")
     private int holdMinutes = 10;
+    @Value("${app.booking.max-repeat-weeks:8}")
+    private int maxRepeatWeeks = 8;
+
+    private volatile AssistantGuide guide;
 
     public GeminiAiService(RestTemplate restTemplate, AiLogRepository aiLogRepository, VenueRepository venueRepository,
-                           TournamentRepository tournamentRepository, UserRepository userRepository) {
+                           TournamentRepository tournamentRepository, UserRepository userRepository,
+                           BookingRepository bookingRepository, LoyaltyService loyaltyService) {
         this.restTemplate = restTemplate;
         this.aiLogRepository = aiLogRepository;
         this.venueRepository = venueRepository;
         this.tournamentRepository = tournamentRepository;
         this.userRepository = userRepository;
+        this.bookingRepository = bookingRepository;
+        this.loyaltyService = loyaltyService;
     }
 
     public AiConsultationResponse consult(AiConsultationRequest request, String userEmail) {
         if (request == null || request.prompt() == null || request.prompt().isBlank()) {
-            return new AiConsultationResponse("Bạn vui lòng nhập câu hỏi để Bé 2 hỗ trợ nhé.");
+            return new AiConsultationResponse("Bạn nhập câu hỏi để mình hỗ trợ nhé.");
         }
         String question = request.prompt().trim();
-        Ctx ctx = context(request, question);
+        User user = userEmail == null ? null : userRepository.findByEmailIgnoreCase(userEmail.trim()).orElse(null);
+        Ctx ctx = context(request, question, user);
 
-        AiReply reply;
-        if (ctx.topic() == Topic.OFF_TOPIC) {
-            reply = new AiReply(offTopicReply(), "LOCAL"); // never sent to Gemini: stays on our subject and costs nothing
-        } else {
-            reply = callGemini(request, question, ctx);
-            if (reply == null) reply = new AiReply(localReply(ctx), "LOCAL");
-        }
-        saveLog(userEmail, question, reply.answer());
-        return new AiConsultationResponse(reply.answer(), reply.provider());
+        AiConsultationResponse reply = askGemini(request, question, ctx);
+        if (reply == null) reply = new AiConsultationResponse(localReply(ctx), "LOCAL");
+        saveLog(user, question, reply.answer());
+        return reply;
     }
 
     public boolean isGeminiConfigured() {
@@ -139,67 +169,52 @@ public class GeminiAiService {
         return !key.isBlank() && !"YOUR_GEMINI_API_KEY".equalsIgnoreCase(key) && !key.contains("KEY_CUA_BAN");
     }
 
+    public String model() { return geminiModel == null || geminiModel.isBlank() ? "gemini-3.8-flash" : geminiModel.trim(); }
+
     public List<AiLog> getHistory(String userEmail) {
         User user = userRepository.findByEmailIgnoreCase(userEmail.trim())
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông tin người dùng."));
         return aiLogRepository.findByUserIdOrderByCreatedAtDesc(user.getId());
     }
 
+    AssistantGuide guide() {
+        if (guide == null) guide = new AssistantGuide(new AssistantGuide.Rules(cancelBeforeHours, holdMinutes, maxRepeatWeeks));
+        return guide;
+    }
+
     // ------------------------------------------------------------------ understanding the question
 
-    /** What the customer is looking for, read from the question (and from the previous question for follow-ups). */
+    /** What the asker is looking for, read from the question (and from the previous question for follow-ups). */
     record VenueQuery(String sportKey, String province, Double maxPrice, boolean near) {
         boolean isEmpty() { return sportKey == null && province == null && maxPrice == null && !near; }
     }
 
-    record Ctx(Topic topic, VenueQuery query, Double lat, Double lng, List<Venue> venues, List<Venue> matches) {
+    /** Everything known about one question. q is the accent-free text used for matching. */
+    record Ctx(String q, User user, String page, VenueQuery query, Double lat, Double lng, List<Venue> venues, List<Venue> matches) {
         boolean located() { return lat != null && lng != null; }
+        UserRole role() { return user == null ? null : user.getRole(); }
     }
 
-    private Ctx context(AiConsultationRequest request, String question) {
+    private Ctx context(AiConsultationRequest request, String question, User user) {
         String q = SportKeys.normalize(question);
         List<Venue> venues = availableVenues();
         VenueQuery query = parseQuery(q, venues);
-        Topic topic = topicOf(q, query);
-
         // Follow-up such as "còn ở Hà Nội thì sao?" keeps the sport (or area) of the previous question.
         String previous = lastUserMessage(request);
-        if (previous != null && (topic == Topic.VENUE || topic == Topic.LOCATION || topic == Topic.OFF_TOPIC) && !query.isEmpty()) {
+        if (previous != null && !query.isEmpty()) {
             VenueQuery before = parseQuery(SportKeys.normalize(previous), venues);
             query = new VenueQuery(query.sportKey() != null ? query.sportKey() : before.sportKey(),
                     query.province() != null ? query.province() : before.province(),
                     query.maxPrice() != null ? query.maxPrice() : before.maxPrice(), query.near());
-            if (topic == Topic.OFF_TOPIC) topic = Topic.VENUE;
         }
         Double lat = validLat(request.lat()) ? request.lat() : null;
         Double lng = validLng(request.lng()) ? request.lng() : null;
-        return new Ctx(topic, query, lat, lng, venues, findVenues(venues, query, lat, lng, 5));
+        return new Ctx(q, user, request.page(), query, lat, lng, venues, findVenues(venues, query, lat, lng, 5));
     }
 
-    Topic topicOf(String q, VenueQuery query) {
-        if (q.isBlank()) return Topic.GREETING;
-        if (any(q, "luat choi", "luat thi dau", "viet vi", "ky thuat", "cach cam vot", "cach choi", "meo choi", "khoi dong", "chan thuong", "bai tap", "tap luyen", "dinh duong")) return Topic.SPORT_KNOWLEDGE;
-        if (any(q, "ghep keo", "keo", "thieu nguoi", "tim nguoi choi", "tim dong doi", "ghep doi", "ghep nguoi", "choi cung", "tim ban choi")) return Topic.PICKUP;
-        if (any(q, "huy lich", "huy san", "huy dat", "hoan tien", "doi lich", "doi gio", "huy")) return Topic.CANCEL;
-        if (any(q, "dat coc", "tien coc", "coc", "chuyen khoan", "vietqr", "viet qr", "qr ngan hang", "giu cho", "so tai khoan")) return Topic.DEPOSIT;
-        if (any(q, "co dinh", "hang tuan", "moi tuan", "dinh ky", "lap lai")) return Topic.RECURRING;
-        if (any(q, "check in", "checkin", "ma qr", "qr", "den san", "quet ma")) return Topic.CHECKIN;
-        if (any(q, "voucher", "ma giam", "diem thuong", "tich diem", "doi diem", "hang thanh vien", "tich luy", "doi qua", "kim cuong", "hang vang", "hang bac")) return Topic.LOYALTY;
-        // Naming a sport, a city or a budget means "show me courts", unless it is a how-to or tournament question.
-        if ((query.sportKey() != null || query.province() != null || query.maxPrice() != null)
-                && !any(q, "giai dau", "giai", "lam sao", "cach", "the nao", "huong dan", "mua", "dung cu", "thue vot")) return Topic.VENUE;
-        if (any(q, "gio vang", "re nhat", "gio re", "giam gia", "khuyen mai", "uu dai", "cao diem", "thap diem", "cuoi tuan", "bang gia", "gia theo gio", "gio nao")) return Topic.PRICE;
-        if (any(q, "giai dau", "giai", "dang ky doi", "thi dau", "lap doi", "tao doi", "ban to chuc")) return Topic.TOURNAMENT;
-        if (any(q, "chu san", "doi tac", "dang san", "cho thue san", "kinh doanh san", "hop tac")) return Topic.PARTNER;
-        // Whole phrases only: a bare "mua" would also catch "mùa" (season), "giay" catches "giấy"/"giây".
-        if (any(q, "cua hang", "shop", "mua do", "mua hang", "muon mua", "mua vot", "mua giay", "mua bong", "mua ao", "mua dung cu", "dung cu",
-                "giay the thao", "giay da bong", "ao dau", "do uong", "nuoc uong", "tai quay", "quay hang", "thue vot", "thue dung cu")) return Topic.SHOP;
-        if (any(q, "dat san", "dat lich", "cach dat", "thanh toan", "dang nhap", "tao tai khoan")) return Topic.BOOKING;
-        if (query.near() && query.sportKey() == null && query.province() == null) return Topic.LOCATION;
-        if (!query.isEmpty() || any(q, "san", "gia san", "gia thue", "thue san")) return Topic.VENUE;
-        if (any(q, "xin chao", "chao", "hello", "hi", "alo", "be 2", "ban la ai", "cam on")) return Topic.GREETING;
-        if (DOMAIN_WORDS.stream().anyMatch(w -> hasWord(q, w))) return Topic.VENUE;
-        return Topic.OFF_TOPIC;
+    /** True when the question asks to see courts (a sport, a city, a budget or "near me") rather than how to do something. */
+    boolean wantsVenues(String q, VenueQuery query) {
+        return !query.isEmpty() && !any(q, HOW_TO_WORDS.toArray(String[]::new));
     }
 
     VenueQuery parseQuery(String q, List<Venue> venues) {
@@ -212,7 +227,7 @@ public class GeminiAiService {
             if (hasWord(q, e.getKey())) { province = e.getValue(); break; }
         }
         if (province == null) {
-            for (String p : venues.stream().map(Venue::getProvinceName).filter(java.util.Objects::nonNull).distinct().toList()) {
+            for (String p : venues.stream().map(Venue::getProvinceName).filter(Objects::nonNull).distinct().toList()) {
                 String n = SportKeys.normalize(p).replaceFirst("^(tp|thanh pho|tinh) ", "");
                 if (!n.isBlank() && hasWord(q, n)) { province = p; break; }
             }
@@ -224,7 +239,7 @@ public class GeminiAiService {
             String unit = m.group(3);
             maxPrice = ("k".equals(unit) || "nghin".equals(unit) || "ngan".equals(unit) || v < 1000) ? v * 1000 : v;
         }
-        boolean near = any(q, "gan toi", "gan day", "gan nhat", "gan minh", "quanh day", "xung quanh", "gan nha", "gan");
+        boolean near = any(q, "gan toi", "gan day", "gan nhat", "gan minh", "quanh day", "xung quanh", "gan nha");
         return new VenueQuery(sport, province, maxPrice, near);
     }
 
@@ -233,64 +248,242 @@ public class GeminiAiService {
         Comparator<Venue> order = located && (query.near() || query.province() == null)
                 ? Comparator.comparingDouble(v -> distance(lat, lng, v))
                 : Comparator.comparingDouble(Venue::getPricePerHour);
-        return venues.stream()
-                .filter(v -> query.sportKey() == null || query.sportKey().equals(v.getSportKey()))
-                .filter(v -> query.province() == null || query.province().equals(v.getProvinceName()))
-                .filter(v -> query.maxPrice() == null || v.getPricePerHour() <= query.maxPrice())
-                .sorted(order)
-                .limit(limit)
-                .toList();
+        return venues.stream().filter(v -> matches(v, query)).sorted(order).limit(limit).toList();
     }
 
-    // ------------------------------------------------------------------ rule-based answers
+    private static boolean matches(Venue v, VenueQuery query) {
+        return (query.sportKey() == null || query.sportKey().equals(v.getSportKey()))
+                && (query.province() == null || query.province().equals(v.getProvinceName()))
+                && (query.maxPrice() == null || v.getPricePerHour() <= query.maxPrice());
+    }
+
+    // ------------------------------------------------------------------ Gemini
+
+    /** Ask Gemini; null when it is not configured or does not answer, so the local reply is used. */
+    private AiConsultationResponse askGemini(AiConsultationRequest request, String question, Ctx ctx) {
+        if (!isGeminiConfigured() || restTemplate == null) return null;
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("x-goog-api-key", geminiApiKey.trim());
+        try {
+            GeminiResponse res = restTemplate.postForObject(endpoint(), new HttpEntity<>(geminiRequest(request, question, ctx), headers), GeminiResponse.class);
+            String answer = res == null ? "" : res.text();
+            if (!answer.isBlank()) return new AiConsultationResponse(answer, "GEMINI");
+            log.warn("Gemini không trả nội dung (finish/block: {}).", res == null ? "null" : reasonOf(res));
+        } catch (HttpStatusCodeException e) {
+            // 400 bad request/model, 403 wrong key, 429 quota: say which, then fall back.
+            log.warn("Gemini trả lỗi {} cho model {}: {}", e.getStatusCode().value(), model(), clip(e.getResponseBodyAsString(), 300));
+        } catch (RestClientException e) {
+            log.warn("Không gọi được Gemini ({}), dùng trả lời dự phòng.", e.getMessage());
+        }
+        return null;
+    }
+
+    String endpoint() {
+        if (geminiApiUrl != null && !geminiApiUrl.isBlank()) return geminiApiUrl.trim();
+        return "https://generativelanguage.googleapis.com/v1beta/models/" + model() + ":generateContent";
+    }
+
+    /** System instruction + conversation turns, the last one carrying the live data and the question. */
+    GeminiRequest geminiRequest(AiConsultationRequest request, String question, Ctx ctx) {
+        List<GeminiRequest.Content> turns = new ArrayList<>();
+        if (request.history() != null) {
+            List<AiConsultationRequest.ChatHistoryItem> recent = request.history().stream()
+                    .filter(i -> i != null && i.text() != null && !i.text().isBlank()).toList();
+            for (var item : recent.subList(Math.max(0, recent.size() - 10), recent.size())) {
+                String role = "user".equalsIgnoreCase(item.role()) ? "user" : "model";
+                if (turns.isEmpty() && role.equals("model")) continue; // a chat starts with the user
+                String text = clip(item.text().trim(), 1500);
+                int last = turns.size() - 1;
+                if (last >= 0 && turns.get(last).role().equals(role)) { // Gemini wants user and model to alternate
+                    turns.set(last, GeminiRequest.Content.of(role, turns.get(last).parts().get(0).text() + "\n" + text));
+                } else {
+                    turns.add(GeminiRequest.Content.of(role, text));
+                }
+            }
+            if (!turns.isEmpty() && turns.get(turns.size() - 1).role().equals("user")) turns.remove(turns.size() - 1);
+        }
+        turns.add(GeminiRequest.Content.of("user", liveData(ctx) + "\n\nCÂU HỎI: " + question));
+        GeminiRequest.ThinkingConfig thinking = model().startsWith("gemini-3") ? new GeminiRequest.ThinkingConfig("low") : null;
+        return new GeminiRequest(GeminiRequest.Content.of(null, systemInstruction(ctx.role())), turns,
+                new GeminiRequest.GenerationConfig(2048, thinking));
+    }
+
+    String systemInstruction(UserRole role) {
+        return """
+                Bạn là "%s", chatbot của SportEvent (nền tảng đặt sân thể thao và giải đấu phong trào tại Việt Nam), chạy trên Google Gemini.
+                Người đang hỏi là %s.
+
+                PHẠM VI
+                - Trả lời mọi câu hỏi về: cách dùng SportEvent (theo HƯỚNG DẪN bên dưới), sân, giá, lịch đặt, giải đấu, và kiến thức thể thao nói chung
+                  (luật chơi, kỹ thuật, chiến thuật, tập luyện, khởi động, phòng chấn thương, dinh dưỡng cơ bản, chọn dụng cụ).
+                - Câu hỏi ngoài thể thao và SportEvent (chính trị, lập trình, bài tập ở trường, tài chính, chuyện riêng...): từ chối lịch sự trong 1-2 câu và gợi ý một câu hỏi phù hợp.
+                - Chấn thương nặng hoặc vấn đề sức khỏe: khuyên gặp bác sĩ, không chẩn đoán.
+
+                CÁCH TRẢ LỜI
+                - Tiếng Việt, thân thiện, đi thẳng vào việc. Hướng dẫn thao tác thì ghi từng bước, gọi đúng tên menu/nút như trong HƯỚNG DẪN.
+                - Ưu tiên phần hướng dẫn dành cho vai trò của người hỏi; nếu họ hỏi việc của vai trò khác thì nói rõ việc đó do ai làm.
+                - Dùng DỮ LIỆU đi kèm câu hỏi cho các thông tin cụ thể (sân, giá, giải, lịch của người hỏi). Tuyệt đối không bịa tên sân, giá, giờ trống,
+                  khuyến mãi, số điện thoại hay trạng thái lịch. Không có trong dữ liệu thì nói chưa có và chỉ chỗ xem trên web.
+                - Khi nêu sân hoặc giải, ghi đường dẫn dạng /venues/{id} hoặc /tournaments/{id} để người dùng bấm vào.
+                - Trình bày gọn: đoạn ngắn, gạch đầu dòng "- " khi liệt kê, có thể in đậm vài chữ quan trọng bằng **...**. Không dùng bảng, tiêu đề # hay code.
+                - Độ dài vừa đủ: câu đơn giản 2-4 câu; hướng dẫn hoặc kiến thức thể thao có thể dài hơn nhưng không quá khoảng 250 từ.
+                - Không bao giờ hỏi mật khẩu, mã OTP hay thông tin thẻ ngân hàng.
+
+                HƯỚNG DẪN SỬ DỤNG SPORTEVENT
+                %s
+                """.formatted(NAME, role == null ? "khách chưa đăng nhập" : AssistantGuide.label(AssistantGuide.audienceOf(role)),
+                guide().asInstruction(role));
+    }
+
+    /** Facts for this one question: time, where the asker is, matching venues, open tournaments and their own records. */
+    String liveData(Ctx ctx) {
+        StringBuilder d = new StringBuilder("DỮ LIỆU HIỆN TẠI (chỉ dùng khi liên quan tới câu hỏi):\n");
+        d.append("- Bây giờ: ").append(LocalDateTime.now().format(HM)).append(", ").append(LocalDate.now().format(DAY)).append('\n');
+        if (ctx.page() != null && !ctx.page().isBlank()) d.append("- Người hỏi đang xem trang: ").append(clip(ctx.page(), 120)).append('\n');
+        d.append("- Người hỏi: ").append(ctx.user() == null ? "chưa đăng nhập" : ctx.user().getFullName() + " (" + AssistantGuide.label(AssistantGuide.audienceOf(ctx.role())) + ")").append('\n');
+        String mine = personalData(ctx.user());
+        if (!mine.isBlank()) d.append(mine);
+
+        d.append("- Có ").append(ctx.venues().size()).append(" sân đang nhận đặt. Theo môn: ").append(countBy(ctx.venues(), Venue::getSportName))
+                .append(". Theo tỉnh/thành: ").append(countBy(ctx.venues(), Venue::getProvinceName)).append('\n');
+        List<Venue> shown = ctx.matches().isEmpty() && ctx.query().isEmpty() ? ctx.venues().stream().limit(5).toList() : ctx.matches();
+        if (!shown.isEmpty()) {
+            d.append("- Sân ").append(ctx.query().isEmpty() ? "tiêu biểu" : "khớp câu hỏi")
+                    .append(ctx.located() ? " (xếp theo khoảng cách tới người hỏi)" : "").append(":\n");
+            for (Venue v : shown) {
+                d.append("  + /venues/").append(v.getId()).append(" ").append(v.getName()).append(" | ").append(v.getSportName())
+                        .append(" | từ ").append(vnd(v.getPricePerHour())).append("/giờ | ").append(v.getAddress());
+                if (ctx.located() && v.getLatitude() != null) d.append(" | cách ").append(km(distance(ctx.lat(), ctx.lng(), v)));
+                d.append('\n');
+            }
+        } else if (!ctx.query().isEmpty()) {
+            d.append("- Không có sân nào khớp yêu cầu.\n");
+        }
+        if (ctx.query().near() && !ctx.located()) d.append("- Người hỏi chưa chia sẻ vị trí: hướng dẫn bật quyền vị trí trong trình duyệt.\n");
+        List<Tournament> tournaments = openTournaments();
+        d.append(tournaments.isEmpty() ? "- Chưa có giải nào mở đăng ký.\n" : "- Giải đang mở đăng ký:\n");
+        tournaments.stream().limit(5).forEach(t -> d.append("  + /tournaments/").append(t.getId()).append(" ").append(t.getName())
+                .append(" (").append(t.getSport()).append(") tại ").append(t.getLocation())
+                .append(t.getStartDate() != null ? ", bắt đầu " + t.getStartDate().format(DM) : "").append('\n'));
+        return d.toString();
+    }
+
+    /** The asker's own records, so "lịch của tôi", "tôi có bao nhiêu điểm", "hôm nay sân có mấy lịch" get real answers. */
+    String personalData(User user) {
+        if (user == null || bookingRepository == null) return "";
+        StringBuilder d = new StringBuilder();
+        try {
+            LocalDate today = LocalDate.now();
+            switch (user.getRole()) {
+                case CUSTOMER -> {
+                    List<Booking> upcoming = bookingRepository.findByUserId(user.getId()).stream()
+                            .filter(b -> b.getBookingDate() != null && !b.getBookingDate().isBefore(today))
+                            .filter(b -> b.getStatus() == BookingStatus.PENDING || b.getStatus() == BookingStatus.CONFIRMED)
+                            .sorted(Comparator.comparing(Booking::getBookingDate).thenComparing(Booking::getStartTime, Comparator.nullsLast(Comparator.naturalOrder())))
+                            .limit(5).toList();
+                    d.append("- Lịch sắp tới của bạn: ").append(upcoming.isEmpty() ? "không có" : "").append('\n');
+                    Map<Long, String> names = venueNames(upcoming.stream().map(Booking::getVenueId).toList());
+                    for (Booking b : upcoming) {
+                        LocalDateTime until = BookingResponse.cancellableUntil(b);
+                        d.append("  + ").append(b.getBookingCode()).append(" | ").append(names.getOrDefault(b.getVenueId(), "sân"))
+                                .append(" | ").append(b.getBookingDate().format(DM)).append(' ').append(b.getTimeSlot())
+                                .append(" | ").append(b.getStatus() == BookingStatus.PENDING ? "chờ xác nhận" : "đã xác nhận")
+                                .append(" | ").append(stageText(BookingResponse.paymentStage(b)))
+                                .append(until != null && until.isAfter(LocalDateTime.now()) ? " | tự hủy được tới " + until.format(HM) + " " + until.format(DM) : " | đã quá hạn tự hủy")
+                                .append('\n');
+                    }
+                    if (loyaltyService != null) {
+                        LoyaltySummary s = loyaltyService.summary(user.getEmail());
+                        d.append("- Điểm của bạn: ").append(s.balance()).append(" điểm, hạng ").append(s.tier().name())
+                                .append(s.nextTier() != null ? ", còn " + s.pointsToNextTier() + " điểm lên hạng " + s.nextTier().name() : "")
+                                .append(", ").append(s.vouchers().stream().filter(v -> "AVAILABLE".equals(v.status())).count()).append(" voucher còn dùng được\n");
+                    }
+                }
+                case OWNER -> {
+                    List<Venue> mine = venueRepository.findByOwnerId(user.getId());
+                    List<Booking> bookings = mine.isEmpty() ? List.of()
+                            : bookingRepository.findByVenueIdInOrderByCreatedAtDesc(mine.stream().map(Venue::getId).toList());
+                    long todayCount = bookings.stream().filter(b -> today.equals(b.getBookingDate()) && b.getStatus() != BookingStatus.CANCELLED).count();
+                    long pending = bookings.stream().filter(b -> b.getStatus() == BookingStatus.PENDING).count();
+                    long claimed = bookings.stream().filter(b -> "TRANSFER_CLAIMED".equals(BookingResponse.paymentStage(b))).count();
+                    double unpaid = bookings.stream().filter(b -> b.getStatus() == BookingStatus.COMPLETED && b.getPaymentStatus() != PaymentStatus.SUCCESS)
+                            .mapToDouble(b -> b.getTotalPrice() == null ? 0 : b.getTotalPrice()).sum();
+                    d.append("- Sân của bạn: ").append(mine.stream().map(v -> v.getName() + " (" + statusVi(v.getStatus().name()) + (v.isActive() ? "" : ", ngừng KD") + ")")
+                                    .collect(Collectors.joining(", "))).append('\n')
+                            .append("- Hôm nay có ").append(todayCount).append(" lịch; ").append(pending).append(" lịch chờ xác nhận; ")
+                            .append(claimed).append(" khách báo đã chuyển cọc chờ kiểm tra; lịch đã chơi chưa thu: ").append(vnd(unpaid)).append('\n')
+                            .append("- Tài khoản nhận cọc: ").append(user.getBankAccountNo() == null || user.getBankAccountNo().isBlank() ? "chưa có" : "đã có").append('\n');
+                }
+                case ORGANIZER -> {
+                    List<Tournament> mine = tournamentRepository.findByOrganizerId(user.getId());
+                    d.append("- Giải của bạn: ").append(mine.isEmpty() ? "chưa có" : mine.stream().limit(6)
+                            .map(t -> t.getName() + " (" + statusVi(t.getStatus().name()) + ") /tournaments/" + t.getId()).collect(Collectors.joining("; "))).append('\n');
+                }
+                default -> { }
+            }
+        } catch (RuntimeException e) {
+            log.warn("Không đọc được dữ liệu riêng cho trợ lý: {}", e.getMessage());
+        }
+        return d.toString();
+    }
+
+    private static String reasonOf(GeminiResponse res) {
+        if (res.promptFeedback() != null && res.promptFeedback().blockReason() != null) return res.promptFeedback().blockReason();
+        return res.candidates() == null || res.candidates().isEmpty() ? "no candidates" : res.candidates().get(0).finishReason();
+    }
+
+    private static String stageText(String stage) {
+        return switch (stage) {
+            case "AWAITING_TRANSFER" -> "chờ chuyển cọc";
+            case "TRANSFER_CLAIMED" -> "đã báo chuyển cọc, chờ chủ sân xác nhận";
+            case "DEPOSIT_PAID" -> "đã cọc";
+            case "PAID" -> "đã thanh toán";
+            default -> "trả tại sân";
+        };
+    }
+
+    // ------------------------------------------------------------------ answers without Gemini
 
     String localReply(Ctx ctx) {
-        return switch (ctx.topic()) {
-            case GREETING -> "Xin chào! Mình là Bé 2 — trợ lý của SportEvent. Hiện có " + ctx.venues().size() + " sân đang nhận đặt ở "
-                    + provinceCount(ctx.venues()) + " tỉnh/thành. Bạn có thể hỏi mình:\n"
+        String q = ctx.q();
+        UserRole role = ctx.role();
+        if (q.isBlank() || (q.split(" ").length <= 3 && any(q, "xin chao", "chao", "hello", "hi", "alo", "ban la ai", "cam on"))) return greeting(ctx);
+        if (ctx.user() != null && any(q, PERSONAL_WORDS.toArray(String[]::new))) {
+            String mine = personalData(ctx.user());
+            if (!mine.isBlank()) return "Thông tin của bạn:\n" + mine.replace("- ", "• ").replace("  + ", "   – ");
+        }
+        if (wantsVenues(q, ctx.query())) return ctx.query().near() && !ctx.located() && ctx.query().sportKey() == null && ctx.query().province() == null
+                ? "Để tìm sân gần bạn, hãy cho phép trình duyệt dùng vị trí (biểu tượng ổ khóa cạnh địa chỉ trang → Vị trí → Cho phép), rồi hỏi lại "
+                + "\"sân gần tôi\". Hoặc ghi kèm môn và tỉnh/thành, ví dụ \"sân pickleball ở Cần Thơ\"."
+                : venueReply(ctx);
+        AssistantGuide.Section section = guide().bestFor(q, role);
+        if (section != null) {
+            String text = section.text();
+            if (section.title().startsWith("Đăng ký giải")) text += openTournamentList();
+            return text;
+        }
+        if (any(q, KNOWLEDGE_WORDS.toArray(String[]::new))) {
+            return "Câu hỏi về luật chơi, kỹ thuật hay tập luyện được Google Gemini trả lời, nhưng máy chủ chưa bật Gemini (thiếu GEMINI_API_KEY). "
+                    + "Mình vẫn hướng dẫn được cách tìm sân, đặt sân, hủy lịch, check-in, điểm thưởng và giải đấu.";
+        }
+        if (DOMAIN_WORDS.stream().anyMatch(w -> hasWord(q, w)) || !ctx.query().isEmpty()) return venueReply(ctx);
+        return "Xin lỗi, mình chỉ hỗ trợ các câu hỏi về thể thao và cách dùng SportEvent: tìm và đặt sân, giá, hủy lịch, check-in, "
+                + "ghép kèo, điểm thưởng, giải đấu, cửa hàng. Bạn thử hỏi \"sân bóng đá gần tôi\" hoặc \"cách hủy lịch\" nhé.";
+    }
+
+    private String greeting(Ctx ctx) {
+        String hello = "Xin chào" + (ctx.user() != null ? " " + ctx.user().getFullName() : "") + "! Mình là " + NAME + ". ";
+        return switch (AssistantGuide.audienceOf(ctx.role())) {
+            case OWNER -> hello + "Mình hướng dẫn bạn dùng Kênh chủ sân: xác nhận lịch, khóa giờ, đặt hộ, check-in khách, giá theo khung giờ, "
+                    + "nhận cọc VietQR, quầy hàng và xem doanh thu. Bạn cũng có thể hỏi \"hôm nay sân có mấy lịch\".";
+            case ORGANIZER -> hello + "Mình hướng dẫn bạn tạo giải, duyệt đội, thu lệ phí, xếp lịch thi đấu, nhập kết quả và thuê sân cho giải.";
+            case ADMIN -> hello + "Mình hướng dẫn các mục quản trị: duyệt đối tác, tài khoản, sân, giải đấu, kiểm duyệt đánh giá và khiếu nại.";
+            default -> hello + "Hiện có " + ctx.venues().size() + " sân đang nhận đặt ở " + provinceCount(ctx.venues()) + " tỉnh/thành. Bạn có thể hỏi:\n"
                     + "• \"Sân cầu lông gần tôi\" hoặc \"sân bóng đá ở Đà Nẵng dưới 300k\"\n"
-                    + "• Giờ nào đặt rẻ nhất, chính sách hủy lịch\n"
-                    + "• Đổi điểm lấy voucher, đăng ký giải đấu\n"
-                    + "• Đặt cọc VietQR, ghép kèo tìm đồng đội";
-            case PRICE -> priceReply();
-            case LOYALTY -> loyaltyReply();
-            case CANCEL -> "Chính sách hủy lịch:\n"
-                    + "• Lịch đặt được xác nhận ngay khi đặt thành công.\n"
-                    + "• Bạn tự hủy được trước giờ chơi ít nhất " + cancelBeforeHours + " tiếng, hoặc trong " + BookingResponse.GRACE_MINUTES
-                    + " phút đầu sau khi đặt nếu lỡ đặt nhầm.\n"
-                    + "• Vào Tài khoản → Lịch đặt sân → \"Hủy lịch\" và chọn lý do; chủ sân nhận thông báo ngay.\n"
-                    + "• Voucher đã dùng cho lịch bị hủy được hoàn lại. Quá hạn trên, vui lòng gọi trực tiếp cho chủ sân.";
-            case RECURRING -> "Đặt lịch cố định hằng tuần: ở trang chi tiết sân, chọn ngày và khung giờ, rồi chọn số tuần lặp lại (tối đa 8 tuần). "
-                    + "Hệ thống kiểm tra từng tuần; nếu có tuần đã kín, cả chuỗi chưa được tạo và bạn thấy rõ tuần bị trùng để đổi giờ. "
-                    + "Mỗi buổi trong chuỗi có thể hủy riêng; voucher chỉ áp dụng cho buổi đầu.";
-            case CHECKIN -> "Check-in khi đến sân:\n"
-                    + "• Mở Tài khoản → Lịch đặt sân, bấm vào lịch để hiện mã QR (hoặc đọc mã lịch dạng SE-...).\n"
-                    + "• Đưa mã cho quầy; chủ sân quét QR hoặc tìm tên/số điện thoại của bạn và xác nhận.\n"
-                    + "• Check-in mở từ " + CheckInService.EARLY_MINUTES + " phút trước giờ chơi đến khi hết giờ. Nếu chưa thanh toán, bạn trả tại quầy luôn.";
-            case BOOKING -> "Cách đặt sân trên SportEvent:\n"
-                    + "1. Đăng nhập (đăng ký miễn phí bằng email).\n"
-                    + "2. Vào Đặt sân, lọc theo môn, tỉnh/thành — trang tự xếp sân gần bạn nếu bạn cho phép vị trí.\n"
-                    + "3. Chọn sân → ngày → khung giờ còn trống; giá hiện theo khung giờ đã gồm ưu đãi.\n"
-                    + "4. Chọn sân con (hoặc để tự xếp), voucher (nếu có), xác nhận. Lịch được xác nhận ngay, kèm mã QR để check-in tại sân.\n"
-                    + "Sân yêu cầu cọc: chuyển cọc VietQR trong " + holdMinutes + " phút để giữ chỗ, chủ sân xác nhận là lịch được chốt.";
-            case DEPOSIT -> depositReply();
-            case PICKUP -> pickupReply();
-            case TOURNAMENT -> tournamentReply();
-            case PARTNER -> "Muốn đưa sân lên SportEvent hoặc tổ chức giải: đăng nhập rồi vào mục \"Trở thành đối tác\", chọn Chủ sân hoặc Ban tổ chức, "
-                    + "điền tên cơ sở, địa chỉ, số điện thoại và giới thiệu ngắn. Quản trị viên duyệt xong, tài khoản được mở kênh quản lý riêng: "
-                    + "đăng sân, ghim vị trí trên bản đồ, đặt giá theo khung giờ, nhận lịch đặt và bán đồ tại quầy.";
-            case SHOP -> "Mua đồ trên SportEvent:\n"
-                    + "• Cửa hàng (/shop): vợt, giày, phụ kiện — giao tận nhà.\n"
-                    + "• Đồ uống, đồ ăn nhẹ và thuê dụng cụ tại sân: gọi kèm khi đặt sân hoặc tại quầy của từng sân.";
-            case LOCATION -> ctx.located() ? venueReply(ctx)
-                    : "Để tìm sân gần bạn, hãy cho phép trình duyệt truy cập vị trí khi được hỏi (hoặc bấm biểu tượng ổ khóa cạnh địa chỉ trang → Vị trí → Cho phép). "
-                    + "Sau đó trang Đặt sân tự xếp sân gần nhất và hiện khoảng cách; bạn hỏi lại mình \"sân gần tôi\" để nhận gợi ý nhé. "
-                    + "Hoặc nhắn kèm tỉnh/thành, ví dụ \"sân pickleball ở Cần Thơ\".";
-            case VENUE -> venueReply(ctx);
-            case SPORT_KNOWLEDGE -> "Câu hỏi về luật chơi, kỹ thuật hay tập luyện cần trợ lý Gemini (chưa bật trên máy chủ này). "
-                    + "Bé 2 vẫn giúp được bạn tìm sân, xem giá theo khung giờ, đặt lịch, điểm thưởng và giải đấu — bạn thử hỏi \"sân "
-                    + (ctx.query().sportKey() != null ? SPORT_NAMES.getOrDefault(ctx.query().sportKey(), "thể thao") : "cầu lông") + " gần tôi\" nhé.";
-            case OFF_TOPIC -> offTopicReply();
+                    + "• Cách đặt sân, đặt cọc VietQR, hủy lịch, check-in\n"
+                    + "• Đổi điểm lấy voucher, đăng ký giải đấu, ghép kèo"
+                    + (ctx.user() != null ? "\n• \"Lịch của tôi\", \"điểm của tôi\"" : "");
         };
     }
 
@@ -311,163 +504,31 @@ public class GeminiAiService {
                             .map(e -> e.getKey() + " (" + e.getValue() + ")").collect(Collectors.joining(", "))).append('.');
                 }
             }
-            return sb.append("\nBạn thử đổi khu vực, mức giá, hoặc mở trang Đặt sân để lọc chi tiết hơn.").toString();
+            return sb.append("\nBạn thử đổi khu vực, mức giá, hoặc mở trang Tìm sân để lọc chi tiết hơn.").toString();
         }
-        long total = ctx.venues().stream()
-                .filter(v -> query.sportKey() == null || query.sportKey().equals(v.getSportKey()))
-                .filter(v -> query.province() == null || query.province().equals(v.getProvinceName()))
-                .filter(v -> query.maxPrice() == null || v.getPricePerHour() <= query.maxPrice()).count();
+        long total = ctx.venues().stream().filter(v -> matches(v, query)).count();
         boolean byDistance = ctx.located() && (query.near() || query.province() == null);
-        StringBuilder sb = new StringBuilder("Có " + total + " " + what + ". ")
-                .append(byDistance ? "Gần bạn nhất:\n" : "Giá tốt nhất:\n");
+        StringBuilder sb = new StringBuilder("Có " + total + " " + what + ". ").append(byDistance ? "Gần bạn nhất:\n" : "Giá tốt nhất:\n");
         for (Venue v : ctx.matches().subList(0, Math.min(3, ctx.matches().size()))) {
             sb.append("• ").append(v.getName()).append(" (").append(v.getSportName()).append(") — từ ").append(vnd(v.getPricePerHour())).append("/giờ");
             if (ctx.located() && v.getLatitude() != null) sb.append(" — cách ").append(km(distance(ctx.lat(), ctx.lng(), v)));
-            sb.append("\n  ").append(v.getAddress()).append("\n  Xem & đặt: /venues/").append(v.getId()).append('\n');
+            sb.append("\n  ").append(v.getAddress()).append("\n  /venues/").append(v.getId()).append('\n');
         }
         if (query.near() && !ctx.located()) sb.append("(Bật quyền vị trí để mình xếp theo khoảng cách thật.)\n");
-        return sb.append("Giá thực tế đổi theo khung giờ (sáng và trưa ngày thường rẻ hơn).").toString();
+        return sb.append("Giá thực tế đổi theo khung giờ (sáng và trưa ngày thường thường rẻ hơn).").toString();
     }
 
-    private String priceReply() {
-        return "Giá sân thay đổi theo khung giờ (mức gợi ý, mỗi chủ sân có thể chỉnh riêng):\n"
-                + "• Giờ vàng sáng 05:00–09:00, thứ 2–6: giảm 20%\n"
-                + "• Thấp điểm trưa 09:00–16:00, thứ 2–6: giảm 15%\n"
-                + "• Cao điểm tối 17:00–21:00, thứ 2–6: tăng 10%\n"
-                + "• Thứ 7 và Chủ nhật: giảm 10% cả ngày\n"
-                + "Trang Đặt sân hiện giá đã tính ưu đãi; bật bộ lọc \"Đang giảm giá\" để thấy sân rẻ nhất trong ngày, rồi dùng thêm voucher đổi từ điểm.";
-    }
-
-    private String loyaltyReply() {
-        StringBuilder sb = new StringBuilder("Chương trình thành viên SportEvent:\n• Lịch đặt hoàn tất được 1 điểm mỗi ")
-                .append(vnd(LoyaltyService.POINT_UNIT)).append("; cứ ").append(LoyaltyService.MILESTONE_EVERY)
-                .append(" lịch hoàn tất thưởng thêm ").append(LoyaltyService.MILESTONE_BONUS).append(" điểm.\n• Hạng: ");
-        sb.append(LoyaltyService.TIERS.stream().map(t -> t.name() + (t.minPoints() > 0 ? " từ " + t.minPoints() + " điểm" : "") + " (x" + (t.multiplier() == Math.floor(t.multiplier()) ? String.valueOf((int) t.multiplier()) : String.valueOf(t.multiplier())) + ")")
-                .collect(Collectors.joining(" → ")));
-        return sb.append(".\n• Tài khoản mới có voucher chào mừng 30.000đ.\n")
-                .append("• Đổi điểm: ").append(LoyaltyService.REWARDS.stream().map(r -> r.pointsCost() + " điểm = " + r.title().toLowerCase(java.util.Locale.ROOT))
-                        .collect(Collectors.joining(", "))).append(".\n")
-                .append("Xem điểm và đổi quà ở mục \"Ưu đãi & điểm thưởng\"; chọn voucher ở bước xác nhận khi đặt sân.").toString();
-    }
-
-    private String depositReply() {
-        return "Đặt cọc & chuyển khoản trên SportEvent:\n"
-                + "• Sân có ghi \"Cọc x% giữ chỗ\" yêu cầu chuyển cọc bằng VietQR. Sau khi đặt, bạn được giữ chỗ " + holdMinutes
-                + " phút: quét mã QR bằng app ngân hàng, giữ nguyên số tiền và nội dung, rồi bấm \"Tôi đã chuyển khoản\".\n"
-                + "• Tiền vào thẳng tài khoản của chủ sân; chủ sân kiểm tra rồi xác nhận, lịch chuyển sang \"Đã cọc\". Phần còn lại trả tại sân.\n"
-                + "• Quá thời gian giữ chỗ mà chưa chuyển, lịch tự hủy để nhường sân cho người khác.\n"
-                + "• Hủy lịch đã cọc đúng hạn: chủ sân hoàn tiền và đánh dấu \"Đã hoàn tiền\" trong lịch của bạn.\n"
-                + "• SportEvent không bao giờ hỏi mật khẩu hay mã OTP ngân hàng.";
-    }
-
-    private static String pickupReply() {
-        return "Ghép kèo tìm đồng đội (mục Ghép kèo, /ghep-keo):\n"
-                + "• Đã đặt sân mà thiếu người: vào Lịch đặt sân → \"Tìm người chơi\", ghi số người cần, trình độ, tiền chia mỗi người.\n"
-                + "• Muốn chơi cùng: lọc theo môn, khu vực hoặc \"Kèo gần tôi\" → \"Xin vào kèo\". Chủ kèo duyệt thì hai bên thấy số điện thoại để liên hệ.\n"
-                + "• Tiền chia sân trả trực tiếp cho chủ kèo; nếu lịch sân bị hủy, kèo tự hủy và mọi người nhận thông báo.";
-    }
-
-    private String tournamentReply() {
+    private String openTournamentList() {
         List<Tournament> tournaments = openTournaments();
-        StringBuilder sb = new StringBuilder("Đăng ký giải đấu: đăng nhập → mục Giải đấu → chọn giải \"Đang mở đăng ký\" → \"Đăng ký ngay\", "
-                + "điền tên đội, đội trưởng, số điện thoại, hạng mục. Ban tổ chức duyệt và báo kết quả qua thông báo.");
-        if (!tournaments.isEmpty()) {
-            sb.append("\nĐang mở đăng ký:");
-            tournaments.stream().limit(3).forEach(t -> sb.append("\n• ").append(t.getName()).append(" (").append(t.getSport()).append(")")
-                    .append(t.getLocation() != null ? " — " + t.getLocation() : "").append(" — /tournaments/").append(t.getId()));
-        } else {
-            sb.append("\nHiện chưa có giải nào mở đăng ký, bạn quay lại sau nhé.");
-        }
-        return sb.toString();
+        if (tournaments.isEmpty()) return "\nHiện chưa có giải nào mở đăng ký.";
+        return "\nĐang mở đăng ký:" + tournaments.stream().limit(3)
+                .map(t -> "\n• " + t.getName() + " (" + t.getSport() + ") — /tournaments/" + t.getId()).collect(Collectors.joining());
     }
-
-    private static String offTopicReply() {
-        return "Xin lỗi, Bé 2 chỉ hỗ trợ các câu hỏi về thể thao và dịch vụ của SportEvent: tìm sân, đặt sân, giá theo khung giờ, hủy lịch, "
-                + "check-in, điểm thưởng, giải đấu và cửa hàng. Bạn thử hỏi \"sân bóng đá gần tôi\" hoặc \"giờ nào đặt sân rẻ nhất\" nhé!";
-    }
-
-    // ------------------------------------------------------------------ Gemini
-
-    /** Ask Gemini with strict domain rules and the live data; null when Gemini is not configured or fails. */
-    private AiReply callGemini(AiConsultationRequest request, String question, Ctx ctx) {
-        if (!isGeminiConfigured()) return null;
-        String endpoint = geminiApiUrl == null || geminiApiUrl.isBlank()
-                ? "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent" : geminiApiUrl.trim();
-
-        StringBuilder p = new StringBuilder();
-        p.append("""
-                Bạn là "Bé 2", trợ lý của SportEvent — nền tảng đặt sân thể thao và giải đấu phong trào tại Việt Nam.
-                QUY TẮC BẮT BUỘC:
-                1. Chỉ trả lời về thể thao (luật chơi, kỹ thuật, tập luyện cơ bản) và dịch vụ SportEvent (tìm/đặt sân, giá, đặt cọc VietQR, hủy lịch, check-in, ghép kèo, điểm thưởng, giải đấu, cửa hàng, trở thành đối tác).
-                2. Câu hỏi ngoài các chủ đề trên (chính trị, lập trình, bài tập, thời tiết, tin tức, chuyện riêng...): từ chối lịch sự trong 1 câu và gợi ý một câu hỏi phù hợp. Không trả lời nội dung ngoài lề.
-                3. Chỉ dùng sân, giá, giải đấu có trong DỮ LIỆU bên dưới. Không bịa tên sân, giá, giờ trống, khuyến mãi hay số điện thoại. Không có dữ liệu thì nói chưa có.
-                4. Khi gợi ý sân, ghi tên, giá/giờ, địa chỉ và đường dẫn dạng /venues/{id}.
-                5. Tiếng Việt, thân thiện, ngắn gọn (tối đa khoảng 120 từ), dùng gạch đầu dòng khi liệt kê. Không dùng markdown đậm/nghiêng.
-                """);
-        p.append("\nQUY ĐỊNH NỀN TẢNG:\n")
-                .append("- Lịch đặt được xác nhận ngay. Khách tự hủy trước giờ chơi ").append(cancelBeforeHours).append(" tiếng, hoặc trong ")
-                .append(BookingResponse.GRACE_MINUTES).append(" phút sau khi đặt; voucher được hoàn.\n")
-                .append("- Check-in tại quầy bằng mã QR/mã lịch, mở từ ").append(CheckInService.EARLY_MINUTES).append(" phút trước giờ chơi.\n")
-                .append("- ").append(depositReply().replace('\n', ' ')).append('\n')
-                .append("- ").append(pickupReply().replace('\n', ' ')).append('\n')
-                .append("- Một cơ sở có thể có nhiều sân con; mỗi khung giờ hiện \"Còn x/y sân\", khách chọn sân con hoặc để hệ thống tự xếp.\n")
-                .append("- ").append(priceReply().replace('\n', ' ')).append('\n')
-                .append("- ").append(loyaltyReply().replace('\n', ' ')).append('\n');
-
-        p.append("\nDỮ LIỆU HIỆN CÓ (").append(ctx.venues().size()).append(" sân đang nhận đặt):\n");
-        p.append("- Số sân theo môn: ").append(countBy(ctx.venues(), Venue::getSportName)).append('\n');
-        p.append("- Số sân theo tỉnh/thành: ").append(countBy(ctx.venues(), Venue::getProvinceName)).append('\n');
-        List<Venue> shown = ctx.matches().isEmpty() && ctx.query().isEmpty() ? ctx.venues().stream().limit(5).toList() : ctx.matches();
-        if (!shown.isEmpty()) {
-            p.append("- Sân phù hợp với câu hỏi").append(ctx.located() ? " (đã xếp theo khoảng cách tới khách)" : "").append(":\n");
-            for (Venue v : shown) {
-                p.append("  + id ").append(v.getId()).append(": ").append(v.getName()).append(" | ").append(v.getSportName())
-                        .append(" | ").append(vnd(v.getPricePerHour())).append("/giờ | ").append(v.getAddress());
-                if (ctx.located() && v.getLatitude() != null) p.append(" | cách ").append(km(distance(ctx.lat(), ctx.lng(), v)));
-                p.append('\n');
-            }
-        } else if (!ctx.query().isEmpty()) {
-            p.append("- Không có sân nào khớp yêu cầu của khách.\n");
-        }
-        if (ctx.query().near() && !ctx.located()) p.append("- Khách chưa chia sẻ vị trí: hướng dẫn bật quyền vị trí trong trình duyệt.\n");
-        List<Tournament> tournaments = openTournaments();
-        if (!tournaments.isEmpty()) {
-            p.append("- Giải đang mở đăng ký:\n");
-            tournaments.stream().limit(5).forEach(t -> p.append("  + ").append(t.getName()).append(" (").append(t.getSport()).append(") tại ")
-                    .append(t.getLocation()).append(" — /tournaments/").append(t.getId()).append('\n'));
-        }
-
-        if (request.history() != null && !request.history().isEmpty()) {
-            p.append("\nHỘI THOẠI GẦN ĐÂY:\n");
-            request.history().stream().filter(i -> i != null && i.text() != null && !i.text().isBlank())
-                    .skip(Math.max(0, request.history().size() - 6))
-                    .forEach(i -> p.append("user".equalsIgnoreCase(i.role()) ? "Khách: " : "Bé 2: ").append(clip(i.text().trim(), 400)).append('\n'));
-        }
-        p.append("\nCÂU HỎI CỦA KHÁCH: ").append(question);
-
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("x-goog-api-key", geminiApiKey.trim());
-        GeminiRequest body = new GeminiRequest(List.of(new GeminiRequest.Content(List.of(new GeminiRequest.Part(p.toString())))));
-        try {
-            ResponseEntity<GeminiResponse> response = restTemplate.postForEntity(endpoint, new HttpEntity<>(body, headers), GeminiResponse.class);
-            GeminiResponse res = response.getBody();
-            if (res != null && res.candidates() != null && !res.candidates().isEmpty() && res.candidates().get(0).content() != null
-                    && res.candidates().get(0).content().parts() != null && !res.candidates().get(0).content().parts().isEmpty()) {
-                String answer = res.candidates().get(0).content().parts().get(0).text();
-                if (answer != null && !answer.isBlank()) return new AiReply(answer.replace("**", "").trim(), "GEMINI");
-            }
-        } catch (RestClientException e) {
-            log.warn("Gemini API không khả dụng ({}), dùng trợ lý nội bộ.", e.getMessage());
-        }
-        return null;
-    }
-
-    private record AiReply(String answer, String provider) { }
 
     // ------------------------------------------------------------------ data helpers
 
     private List<Venue> availableVenues() {
+        if (venueRepository == null) return List.of();
         try {
             return venueRepository.findByStatus(VenueStatus.APPROVED).stream()
                     .filter(Venue::isActive)
@@ -480,7 +541,12 @@ public class GeminiAiService {
         }
     }
 
+    private Map<Long, String> venueNames(List<Long> ids) {
+        return venueRepository.findAllById(ids.stream().distinct().toList()).stream().collect(Collectors.toMap(Venue::getId, Venue::getName));
+    }
+
     private List<Tournament> openTournaments() {
+        if (tournamentRepository == null) return List.of();
         try {
             return tournamentRepository.findByStatusIn(List.of(TournamentStatus.OPEN));
         } catch (RuntimeException e) {
@@ -489,12 +555,10 @@ public class GeminiAiService {
         }
     }
 
-    private void saveLog(String userEmail, String prompt, String response) {
+    private void saveLog(User user, String prompt, String response) {
         try {
             AiLog entry = new AiLog();
-            if (userEmail != null && !userEmail.isBlank()) {
-                userRepository.findByEmailIgnoreCase(userEmail.trim()).ifPresent(u -> entry.setUserId(u.getId()));
-            }
+            if (user != null) entry.setUserId(user.getId());
             entry.setPrompt(prompt);
             entry.setResponse(response);
             aiLogRepository.save(entry);
@@ -505,7 +569,7 @@ public class GeminiAiService {
 
     private static String lastUserMessage(AiConsultationRequest request) {
         if (request.history() == null) return null;
-        List<AiConsultationRequest.ChatHistoryItem> items = new ArrayList<>(request.history());
+        List<AiConsultationRequest.ChatHistoryItem> items = request.history();
         for (int i = items.size() - 1; i >= 0; i--) {
             var it = items.get(i);
             if (it != null && "user".equalsIgnoreCase(it.role()) && it.text() != null && !it.text().isBlank()) return it.text();
@@ -513,15 +577,15 @@ public class GeminiAiService {
         return null;
     }
 
-    private static String countBy(List<Venue> venues, java.util.function.Function<Venue, String> key) {
-        return venues.stream().map(key).filter(java.util.Objects::nonNull)
+    private static String countBy(List<Venue> venues, Function<Venue, String> key) {
+        return venues.stream().map(key).filter(Objects::nonNull)
                 .collect(Collectors.groupingBy(s -> s, Collectors.counting())).entrySet().stream()
                 .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
                 .map(e -> e.getKey() + " " + e.getValue()).collect(Collectors.joining(", "));
     }
 
     private static long provinceCount(List<Venue> venues) {
-        return venues.stream().map(Venue::getProvinceName).filter(java.util.Objects::nonNull).distinct().count();
+        return venues.stream().map(Venue::getProvinceName).filter(Objects::nonNull).distinct().count();
     }
 
     private static double distance(double lat, double lng, Venue v) {
@@ -533,14 +597,22 @@ public class GeminiAiService {
     }
 
     private static String km(double d) {
-        return d < 1 ? Math.round(d * 1000) + " m" : String.format(java.util.Locale.ROOT, d < 10 ? "%.1f km" : "%.0f km", d);
+        return d < 1 ? Math.round(d * 1000) + " m" : String.format(Locale.ROOT, d < 10 ? "%.1f km" : "%.0f km", d);
+    }
+
+    private static final Map<String, String> STATUS_VI = Map.of(
+            "PENDING", "chờ duyệt", "APPROVED", "đã duyệt", "REJECTED", "bị từ chối", "OPEN", "mở đăng ký",
+            "UPCOMING", "sắp diễn ra", "ONGOING", "đang diễn ra", "COMPLETED", "đã kết thúc", "CANCELLED", "đã hủy");
+
+    private static String statusVi(String status) {
+        return STATUS_VI.getOrDefault(status, status);
     }
 
     private static String vnd(double amount) {
-        return String.format(java.util.Locale.ROOT, "%,d", Math.round(amount)).replace(',', '.') + "đ";
+        return String.format(Locale.ROOT, "%,d", Math.round(amount)).replace(',', '.') + "đ";
     }
 
-    private static String clip(String s, int max) { return s.length() > max ? s.substring(0, max) + "…" : s; }
+    private static String clip(String s, int max) { return s == null ? "" : s.length() > max ? s.substring(0, max) + "…" : s; }
 
     private static boolean validLat(Double v) { return v != null && v >= 8 && v <= 24; }   // Vietnam only
     private static boolean validLng(Double v) { return v != null && v >= 102 && v <= 110; }

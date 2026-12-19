@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Modal, Skeleton } from './ui';
+import { ImageDown } from 'lucide-react';
+import { Button, Modal, Skeleton, useToast } from './ui';
+import { saveQrImage } from './qrImage';
 
 /** Same prefix the server strips in CheckInService.QR_PREFIX. */
 export const CHECKIN_QR_PREFIX = 'SE083:CHECKIN:';
@@ -8,6 +10,11 @@ export const CHECKIN_QR_PREFIX = 'SE083:CHECKIN:';
 export default function BookingQrDialog({ booking, onClose }) {
   const [src, setSrc] = useState('');
   const [error, setError] = useState('');
+  const toast = useToast();
+  const save = async () => {
+    const how = await saveQrImage(src, `QR-checkin-${booking.bookingCode}`);
+    if (how === 'downloaded') toast.success('Đã tải ảnh mã QR', 'Ảnh nằm trong thư mục Tải về; trên điện thoại có thể lưu vào Ảnh để mở nhanh khi đến sân.');
+  };
 
   useEffect(() => {
     if (!booking) return undefined;
@@ -26,6 +33,7 @@ export default function BookingQrDialog({ booking, onClose }) {
         <div className="booking-qr">
           {src ? <img src={src} alt={`Mã QR check-in lịch ${booking.bookingCode}`} /> : !error && <Skeleton width={260} height={260} radius={12} />}
           {error && <p style={{ color: 'var(--danger)', fontSize: 14 }}>{error}</p>}
+          {src && <Button size="sm" variant="soft" icon={ImageDown} onClick={save}>Lưu ảnh QR vào máy</Button>}
           <code>{booking.bookingCode}</code>
           <p style={{ fontWeight: 700 }}>{booking.venueName}</p>
           <p className="muted" style={{ fontSize: 14 }}>{new Date(`${booking.bookingDate}T00:00:00`).toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' })} · {booking.timeSlot}</p>

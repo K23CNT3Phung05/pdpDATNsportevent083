@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Award, CalendarDays, CheckCircle2, ClipboardList, Flag, Gift, Medal, MapPin, Minus, Plus, ScrollText, Trophy, UserRound, Users, Wallet,
+  ArrowLeft, Award, CalendarDays, CheckCircle2, ClipboardList, Flag, Gift, Medal, MapPin, Minus, Navigation, Plus, ScrollText, Trophy, UserRound, Users, Wallet,
 } from 'lucide-react';
 import { Alert, Button, EmptyState, Field, Modal, PageLoader, Reveal, formatHourDate, formatVnd, useToast } from '../../components/ui';
 import ComplaintDialog from '../../components/ComplaintDialog';
 import { useAuth } from '../../context/AuthContext';
 import { http } from '../../services/http';
 import { sportImage } from '../../utils/sportImages';
+import { GoogleMapEmbed, directionsUrl, formatKm, hasCoords, km } from '../../components/maps';
 
 const asList = (v) => (Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : []);
 const TOUR_BADGE = {
@@ -25,13 +26,20 @@ export default function TournamentDetailPage() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const toast = useToast();
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, viewOnly, roleLabel } = useAuth();
   const [tour, setTour] = useState(undefined);
   const [matches, setMatches] = useState([]);
   const [standings, setStandings] = useState([]);
   const [mine, setMine] = useState([]);
   const [tab, setTab] = useState('overview');
   const [form, setForm] = useState(null);
+  const [myTeams, setMyTeams] = useState([]);
+  // Picking one of the user's saved teams ("Đội của tôi") fills the form with it.
+  const pickTeam = (teamId) => {
+    const t = myTeams.find((x) => String(x.id) === teamId);
+    if (!t) return;
+    setForm((f) => ({ ...f, teamName: t.name || f.teamName, captainName: t.captainName || f.captainName, phone: t.phone || f.phone, memberCount: t.memberCount || f.memberCount }));
+  };
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
@@ -51,6 +59,19 @@ export default function TournamentDetailPage() {
   useEffect(() => { load(); }, [id, isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const teams = useMemo(() => asList(tour?.registeredTeamsList), [tour]);
+
+  // Courts on SportEvent within 10 km of the playing ground, same sport first, for teams who want to practise there.
+  const [venues, setVenues] = useState([]);
+  useEffect(() => { http.get('/venues', { auth: false }).then((v) => setVenues(asList(v))).catch(() => {}); }, []);
+  const nearby = useMemo(() => {
+    if (!hasCoords(tour)) return [];
+    const sport = String(tour.sport || '').toLowerCase();
+    return venues.filter((v) => hasCoords(v))
+      .map((v) => ({ v, d: km(tour, v) }))
+      .filter((x) => x.d <= 10)
+      .sort((a, b) => Number(String(b.v.sportName || '').toLowerCase() === sport) - Number(String(a.v.sportName || '').toLowerCase() === sport) || a.d - b.d)
+      .slice(0, 4);
+  }, [tour, venues]);
   const approvedTeams = teams.filter((t) => t.status === 'APPROVED');
   const rounds = useMemo(() => {
     const map = new Map();
@@ -76,6 +97,7 @@ export default function TournamentDetailPage() {
     if (!isAuthenticated) { navigate('/login', { state: { from: pathname } }); return; }
     setError('');
     setForm({ teamName: '', captainName: user?.fullName || '', phone: user?.phone || '', email: user?.email || '', category: cats[0], memberCount: 7, members: '', paymentMethod: 'BANK_TRANSFER', note: '' });
+    http.get('/teams/my-teams').then((r) => setMyTeams(asList(r))).catch(() => setMyTeams([]));
     if (!user?.phone) {
       http.get('/user/me').then((me) => {
         const p = me?.data ?? me;
@@ -212,16 +234,39 @@ export default function TournamentDetailPage() {
             ) : mine.some((r) => r.status === 'REJECTED') && <Alert tone="danger">Đăng ký trước bị từ chối: {mine.find((r) => r.status === 'REJECTED')?.rejectionReason}. Bạn có thể đăng ký lại.</Alert>}
 
             {isOrganizer ? <Link to="/organizer/dashboard" className="btn btn-primary btn-block">Quản lý giải này</Link>
+              : viewOnly ? <Alert tone="info">Tài khoản {roleLabel.toLowerCase()} chỉ xem giải. Đội đăng ký bằng tài khoản khách hàng.</Alert>
               : <Button block size="lg" icon={canRegister ? Users : undefined} disabled={!canRegister && isAuthenticated} onClick={openForm}>
                 {canRegister || !isAuthenticated ? (isAuthenticated ? 'Đăng ký đội' : 'Đăng nhập để đăng ký') : activeMine ? 'Bạn đã đăng ký giải này' : tour.status === 'OPEN' && !left ? 'Đã đủ đội' : 'Không nhận đăng ký'}
               </Button>}
             <p className="muted" style={{ fontSize: 12 }}>Đăng ký miễn phí; lệ phí đóng cho ban tổ chức sau khi đội được duyệt.</p>
-            {isAuthenticated && !isOrganizer && (
+            {isAuthenticated && !viewOnly && (
               <button type="button" className="link-btn muted" style={{ fontSize: 12.5 }} onClick={() => setReport({ type: 'TOURNAMENT', id: tour.id, label: tour.name })}>
                 <Flag size={12} style={{ verticalAlign: -2 }} /> Báo cáo giải đấu
               </button>
             )}
           </div>
+
+          {(hasCoords(tour) || tour.location) && (
+            <div className="card card-pad stack" style={{ '--stack-gap': '12px', marginTop: 14 }}>
+              <h2 className="h3">Sân thi đấu</h2>
+              {tour.location && <p className="muted" style={{ fontSize: 13.5 }}><MapPin size={14} style={{ verticalAlign: -2 }} /> {tour.location}</p>}
+              <GoogleMapEmbed lat={tour.lat} lng={tour.lng} query={tour.location} height={200} title={`Bản đồ sân thi đấu ${tour.name}`} />
+              <a href={directionsUrl({ name: tour.location, lat: tour.lat, lng: tour.lng })} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-block">
+                <Navigation size={16} /> Chỉ đường tới sân thi đấu
+              </a>
+              {nearby.length > 0 && (
+                <div className="stack" style={{ '--stack-gap': '8px' }}>
+                  <strong style={{ fontSize: 14 }}>Sân gần đó để tập luyện</strong>
+                  {nearby.map(({ v, d }) => (
+                    <Link key={v.id} to={`/venues/${v.id}`} className="row-between" style={{ fontSize: 13.5, gap: 10 }}>
+                      <span style={{ minWidth: 0 }}><strong style={{ display: 'block' }}>{v.name}</strong><small className="muted">{v.sportName}{v.pricePerHour ? ` · ${formatVnd(v.pricePerHour)}/giờ` : ''}</small></span>
+                      <small className="muted" style={{ whiteSpace: 'nowrap' }}>{formatKm(d)}</small>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </aside>
       </div>
 
@@ -232,6 +277,14 @@ export default function TournamentDetailPage() {
         {form && (
           <form id="reg-form" onSubmit={submit} className="stack" style={{ '--stack-gap': '12px' }}>
             <Alert tone="danger">{error}</Alert>
+            {myTeams.length > 0 && (
+              <Field label="Chọn đội của bạn" htmlFor="r-myteam" hint="Lấy sẵn tên đội, trưởng đoàn, số điện thoại và số thành viên từ mục Đội của tôi.">
+                <select id="r-myteam" className="control" defaultValue="" onChange={(e) => pickTeam(e.target.value)}>
+                  <option value="">Nhập thông tin đội mới</option>
+                  {myTeams.map((t) => <option key={t.id} value={t.id}>{t.name}{t.sport ? ` · ${t.sport}` : ''}</option>)}
+                </select>
+              </Field>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
               <Field label="Tên đội / VĐV *" htmlFor="r-team"><input id="r-team" required maxLength={150} className="control" value={form.teamName} onChange={(e) => setForm({ ...form, teamName: e.target.value })} /></Field>
               <Field label="Hạng mục" htmlFor="r-cat"><select id="r-cat" className="control" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{cats.map((c) => <option key={c}>{c}</option>)}</select></Field>

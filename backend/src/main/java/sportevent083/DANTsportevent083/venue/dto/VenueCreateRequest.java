@@ -61,9 +61,12 @@ public record VenueCreateRequest(
         String contactPhone,
 
         @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(100)
-        Integer depositPercent
+        Integer depositPercent,
+
+        /** Take part in the SportEvent voucher programme (the platform pays back the discount). */
+        Boolean acceptsPlatformVouchers
 ) {
     public VenueCreateRequest(String name, String address, String description, Double pricePerHour) {
-        this(name, address, description, pricePerHour, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        this(name, address, description, pricePerHour, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

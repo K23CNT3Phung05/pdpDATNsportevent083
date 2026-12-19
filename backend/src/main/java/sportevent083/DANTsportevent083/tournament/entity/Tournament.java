@@ -28,6 +28,13 @@ public class Tournament {
     @Column(length = 255)
     private String location;
 
+    /** Map pin of the playing ground, so teams can find it and see courts nearby. */
+    @Column
+    private Double latitude;
+
+    @Column
+    private Double longitude;
+
     @Column
     private Double fee = 0.0;
 

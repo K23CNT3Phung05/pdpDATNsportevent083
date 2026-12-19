@@ -21,7 +21,7 @@ export default function ShopPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, viewOnly, roleLabel } = useAuth();
   const [products, setProducts] = useState(null);
   const [activeOrders, setActiveOrders] = useState(0);
   const [mode, setMode] = useState('ON_SITE');
@@ -36,7 +36,7 @@ export default function ShopPage() {
 
   const load = () => {
     http.get('/shop/products', { auth: false }).then((d) => setProducts(asList(d))).catch((e) => { setProducts([]); toast.error('Không tải được sản phẩm', e.message); });
-    if (isAuthenticated) http.get('/shop/my-orders').then((d) => setActiveOrders(asList(d).filter((o) => !['COMPLETED', 'CANCELLED'].includes(o.status)).length)).catch(() => {});
+    if (isAuthenticated && !viewOnly) http.get('/shop/my-orders').then((d) => setActiveOrders(asList(d).filter((o) => !['COMPLETED', 'CANCELLED'].includes(o.status)).length)).catch(() => {});
   };
   useEffect(load, [isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -99,11 +99,12 @@ export default function ShopPage() {
           <h1 className="h2" style={{ marginTop: 6 }}>Gọi món tại sân hoặc mua đồ giao tận nhà</h1>
           <p className="muted" style={{ fontSize: 14.5, maxWidth: 640 }}>Đồ ăn, nước uống do quầy của từng sân bán — đặt trước, đến sân là có. Dụng cụ thể thao do SportEvent giao đến địa chỉ của bạn.</p>
         </div>
-        {isAuthenticated && (
+        {isAuthenticated && !viewOnly && (
           <Link to="/profile" state={{ tab: 'orders' }} className="btn btn-soft"><ShoppingBag size={16} /> Đơn hàng của tôi{activeOrders ? ` (${activeOrders} đang xử lý)` : ''}</Link>
         )}
       </div>
 
+      {viewOnly && <Alert tone="info">Tài khoản {roleLabel.toLowerCase()} chỉ xem cửa hàng. Khách hàng đặt mua bằng tài khoản khách hàng.</Alert>}
       <div className="form-grid-2" role="tablist" aria-label="Cách nhận hàng">
         {MODES.map(([id, Icon, title, sub]) => (
           <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => switchMode(id)} className="card card-pad"
@@ -158,7 +159,7 @@ export default function ShopPage() {
                       <strong style={{ fontSize: 18, color: 'var(--brand-700)' }}>{formatVnd(p.price)}</strong>
                       <div className="muted" style={{ fontSize: 12 }}>{out ? 'Tạm hết hàng' : Number(p.stockQuantity) <= 5 ? `Chỉ còn ${p.stockQuantity}` : `Còn ${p.stockQuantity}`}</div>
                     </div>
-                    <Button size="sm" disabled={out} onClick={() => openBuy(p)}>{out ? 'Hết hàng' : isOnSite(p) ? 'Gọi món' : 'Mua'}</Button>
+                    {!viewOnly && <Button size="sm" disabled={out} onClick={() => openBuy(p)}>{out ? 'Hết hàng' : isOnSite(p) ? 'Gọi món' : 'Mua'}</Button>}
                   </div>
                 </div>
               </article>

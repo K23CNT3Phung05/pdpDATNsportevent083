@@ -1,30 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { ArrowRight, Building2, Clock3, Package, Plus, Wallet } from 'lucide-react';
+import { ArrowRight, Building2, Package, Plus, Wallet } from 'lucide-react';
 import { Alert, Button, EmptyState, formatVnd } from '../../components/ui';
 import { BookingRow, VERIFY, isFresh, liveStatus, revenueFor, today } from './ownerShared';
 import CourtBoard from './CourtBoard';
-
-const STATE = {
-  busy: ['Đang có khách', 'is-busy'],
-  free: ['Đang trống', 'is-free'],
-  closed: ['Hết giờ hôm nay', 'is-closed'],
-  hidden: ['Bị ẩn / chờ duyệt', 'is-hidden'],
-  archived: ['Ngừng kinh doanh', 'is-closed'],
-};
-const FILTERS = [['all', 'Tất cả'], ['busy', 'Đang có khách'], ['free', 'Đang trống']];
 
 /** Live board: which court is playing right now, which is free, what needs the owner's attention. */
 export default function OwnerOverviewPage() {
   const { venues, activeVenues, bookings, orders, blocks = [], profile, busy, actions, venueActions } = useOutletContext();
   const [now, setNow] = useState(() => new Date());
-  const [filter, setFilter] = useState('all');
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 30000); return () => clearInterval(t); }, []);
 
   const board = useMemo(() => activeVenues.map((v) => ({ v, s: liveStatus(v, bookings, now) })), [activeVenues, bookings, now]);
-  const counts = { all: board.length, busy: board.filter((x) => x.s.state === 'busy').length, free: board.filter((x) => x.s.state === 'free').length };
-  const shown = board.filter((x) => filter === 'all' || x.s.state === filter)
-    .sort((a, b) => ['busy', 'free', 'closed', 'hidden'].indexOf(a.s.state) - ['busy', 'free', 'closed', 'hidden'].indexOf(b.s.state));
+  const busyNow = board.filter((x) => x.s.state === 'busy').length;
   const d = today();
   const todayRev = revenueFor({ bookings, orders, from: d, to: d });
   // Customer bookings confirm themselves; the owner looks over the newest ones (and old unconfirmed ones, if any) and cancels on a problem.
@@ -48,62 +36,30 @@ export default function OwnerOverviewPage() {
       {profile.ownerVerificationStatus && profile.ownerVerificationStatus !== 'VERIFIED' && (
         <Alert tone="warn">Hồ sơ kinh doanh {vLabel.toLowerCase()}. <Link to="/owner/profile" className="btn btn-sm btn-ghost">Cập nhật hồ sơ</Link></Alert>
       )}
+      {!profile.bankAccountNo && (
+        <Alert tone="info">Chưa có tài khoản nhận cọc: khách chỉ thanh toán được tại sân, chưa chuyển cọc VietQR được. <Link to="/owner/profile" className="btn btn-sm btn-ghost">Thêm tài khoản</Link></Alert>
+      )}
 
       <div className="stat-grid">
-        <div className={`stat-tile${counts.busy ? ' tone-warn' : ''}`}><small>Đang có khách</small><strong>{counts.busy}/{board.length} sân</strong></div>
+        <div className={`stat-tile${busyNow ? ' tone-warn' : ''}`}><small>Đang có khách</small><strong>{busyNow}/{board.length} sân</strong></div>
         <div className="stat-tile"><small>Lịch hôm nay</small><strong>{bookings.filter((b) => b.bookingDate === d && b.status !== 'CANCELLED').length}</strong></div>
         <Link to="/owner/bookings" className="stat-tile"><small>Lịch mới đặt (24 giờ)</small><strong>{fresh.length}</strong></Link>
         <div className="stat-tile tone-ok"><small>Đã thu hôm nay</small><strong>{formatVnd(todayRev.total)}</strong></div>
         <div className={`stat-tile${todayRev.unpaid ? ' tone-danger' : ''}`}><small>Chưa thu hôm nay</small><strong>{formatVnd(todayRev.unpaid)}</strong></div>
       </div>
 
-      <CourtBoard venues={activeVenues} bookings={bookings} blocks={blocks} orders={orders} now={now} onOpen={actions.open} />
-
-      <section className="stack" style={{ '--stack-gap': '12px' }}>
-        <div className="row-between" style={{ flexWrap: 'wrap' }}>
-          <h2 className="h3">Sân của bạn</h2>
-          <div className="segmented">
-            {FILTERS.map(([k, l]) => <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)}>{l} ({counts[k]})</button>)}
-          </div>
-        </div>
-        {venues.length === 0 ? (
-          <div className="card card-pad"><EmptyState icon={Building2} title="Bạn chưa có sân nào" action={<Button icon={Plus} onClick={venueActions.add}>Thêm sân đầu tiên</Button>}>Thêm sân, khai báo khung giờ và giá để khách bắt đầu đặt.</EmptyState></div>
-        ) : shown.length === 0 ? (
-          <div className="card card-pad"><EmptyState icon={Clock3} title={filter === 'busy' ? 'Hiện không sân nào có khách' : 'Không còn sân trống lúc này'} /></div>
-        ) : (
-          <div className="live-grid">
-            {shown.map(({ v, s }) => {
-              const [label, cls] = STATE[s.state];
-              return (
-                <Link key={v.id} to={`/owner/venues/${v.id}`} className={`card live-card ${cls}`}>
-                  <div className="row-between">
-                    <span className="live-state"><i />{label}</span>
-                    <small className="muted">{v.sportName}</small>
-                  </div>
-                  <strong className="live-name">{v.name}</strong>
-                  {s.state === 'busy' ? (
-                    <div className="live-now">
-                      <span><b>{s.current.customerName || 'Khách'}</b> · {s.current.timeSlot}</span>
-                      <small>Còn {s.minutesLeft} phút · {s.current.paymentStatus === 'SUCCESS' ? 'đã thu tiền' : <b style={{ color: 'var(--danger)' }}>chưa thu {formatVnd(s.current.totalPrice)}</b>}</small>
-                    </div>
-                  ) : s.state === 'free' ? (
-                    <div className="live-now">
-                      <span>{s.next ? <>Khách tiếp theo <b>{s.next.timeSlot.split('-')[0].trim()}</b> · {s.next.customerName}</> : 'Không còn lịch nào hôm nay'}</span>
-                      <small>{s.freeLater.length} khung còn trống để bán</small>
-                    </div>
-                  ) : (
-                    <div className="live-now"><small>{s.state === 'hidden' ? (v.rejectionReason || 'Khách chưa thấy sân này') : 'Mở lại theo khung giờ ngày mai'}</small></div>
-                  )}
-                  <div>
-                    <div className="row-between" style={{ fontSize: 12 }}><span className="muted">Lấp đầy hôm nay</span><b>{s.todays.length}/{(v.slots || []).length} ca · {s.occupancy}%</b></div>
-                    <div className="meter" style={{ marginTop: 6 }}><i style={{ width: `${s.occupancy}%` }} /></div>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        )}
-      </section>
+      {venues.filter((v) => v.active !== false && v.status !== 'APPROVED').map((v) => (
+        <Alert key={v.id} tone="warn">
+          <b>{v.name}</b>: {v.status === 'REJECTED' ? `đang bị tạm ẩn${v.rejectionReason ? ` (${v.rejectionReason})` : ''}, sửa lại để gửi duyệt lại` : 'đang chờ admin duyệt, khách chưa thấy sân này'}.{' '}
+          <Link to={`/owner/venues/${v.id}`} className="btn btn-sm btn-ghost">Xem sân</Link>
+        </Alert>
+      ))}
+      {venues.length === 0 ? (
+        <div className="card card-pad"><EmptyState icon={Building2} title="Bạn chưa có sân nào" action={<Button icon={Plus} onClick={venueActions.add}>Thêm sân đầu tiên</Button>}>Thêm sân, khai báo khung giờ và giá để khách bắt đầu đặt.</EmptyState></div>
+      ) : (
+        <CourtBoard venues={activeVenues} bookings={bookings} blocks={blocks} orders={orders} now={now} onOpen={actions.open}
+          onWalkIn={venueActions.walkIn} onBlock={venueActions.block} />
+      )}
 
       <div className="admin-dash-grid" style={{ alignItems: 'start' }}>
         <section className="card card-pad stack" style={{ '--stack-gap': '10px' }}>

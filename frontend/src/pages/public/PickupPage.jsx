@@ -9,7 +9,8 @@ import { useAuth } from '../../context/AuthContext';
 import { http } from '../../services/http';
 import { formatKm, useAutoLocation, useMyLocation } from '../../components/maps';
 import { PROVINCES } from '../../utils/provinces';
-import { telLink, zaloLink } from '../../utils/site';
+import { telLink, useSite, zaloLink } from '../../utils/site';
+import { plusDays } from '../../utils/date';
 
 const asList = (v) => (Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : Array.isArray(v?.content) ? v.content : []);
 const dayLabel = (s) => new Date(`${s}T00:00:00`).toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit' });
@@ -17,19 +18,19 @@ const hm = (t) => String(t || '').slice(0, 5);
 const GAME_STATUS = { OPEN: ['Đang tìm người', 'badge-ok'], FULL: ['Đã đủ người', 'badge-info'], CLOSED: ['Ngừng nhận', ''], CANCELLED: ['Đã hủy', 'badge-danger'] };
 const MEMBER_STATUS = { PENDING: ['Chờ chủ kèo duyệt', 'badge-warn'], ACCEPTED: ['Đã vào kèo', 'badge-ok'], REJECTED: ['Không được nhận', 'badge-danger'], LEFT: ['Đã rời kèo', ''] };
 const FALLBACK_LEVELS = ['Mọi trình độ', 'Mới chơi', 'Trung bình', 'Khá', 'Giỏi'];
-const isoDay = (offset) => {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-  return d.toISOString().slice(0, 10);
-};
-const NEXT_DAYS = Array.from({ length: 14 }, (_, i) => isoDay(i));
+const NEXT_DAYS = Array.from({ length: 14 }, (_, i) => plusDays(i));
 const bookingStart = (b) => new Date(`${b.bookingDate}T${hm(b.startTime || b.timeSlot || '00:00')}`);
 /** A booking can carry a game while it is on (confirmed, or held waiting for the deposit) and starts more than 30 minutes from now. */
 const canHost = (b) => (b.status === 'CONFIRMED' || b.status === 'PENDING') && bookingStart(b).getTime() - Date.now() > 30 * 60e3;
 const bookingLabel = (b) => `${dayLabel(b.bookingDate)} ${b.timeSlot} · ${b.venueName}${b.courtName ? ` (${b.courtName})` : ''}${b.status === 'PENDING' ? ' · chờ xác nhận' : ''}`;
 const placeOf = (g) => g.venueName || g.area || g.provinceName || 'Khu vực đã hẹn';
 /** Link to book the court for a game opened ahead: the venue page pre-selects the game's day and start time. */
+/** Same notice as cancelling a booking: inside it a confirmed player cannot drop out, nor the host call the game off. */
+function useLateNotice(g) {
+  const hours = useSite().cancelBeforeHours || 3;
+  const late = Date.now() >= new Date(`${g.playDate}T${hm(g.startTime)}`).getTime() - hours * 3600000;
+  return { hours, late };
+}
 const bookLink = (g) => `/venues/${g.venueId}?date=${g.playDate}&slot=${hm(g.startTime)}&pickup=${g.id}`;
 
 const blankGame = (patch = {}) => ({
@@ -46,7 +47,9 @@ const blankGame = (patch = {}) => ({
 export default function PickupPage() {
   const toast = useToast();
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated: signedIn, viewOnly, roleLabel } = useAuth();
+  // Partner and admin accounts browse games like a guest; only customer accounts host or join.
+  const isAuthenticated = signedIn && !viewOnly;
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'mine' && isAuthenticated ? 'mine' : 'find';
   const sport = params.get('sport') || '';
@@ -191,7 +194,7 @@ export default function PickupPage() {
 
   const list = tab === 'mine' ? mine : games;
   const pendingTotal = (mine || []).reduce((s, g) => s + (g.host ? g.pendingRequests : 0), 0);
-  const cardProps = { busy, act, onJoin: askJoin, onEdit: openEdit, onAttach: openAttach };
+  const cardProps = { busy, act, onJoin: viewOnly ? null : askJoin, onEdit: openEdit, onAttach: openAttach };
 
   return (
     <section className="container page stack" style={{ '--stack-gap': '20px' }}>
@@ -201,13 +204,14 @@ export default function PickupPage() {
           <h1 className="h2" style={{ marginTop: 6 }}>Thiếu người? Cáp kèo rồi hãy đặt sân</h1>
           <p className="muted" style={{ maxWidth: 680 }}>Mở kèo với sân bạn muốn chơi (hoặc chỉ cần khu vực), chờ đủ người rồi đặt sân và chốt vào kèo. Đã có lịch sẵn thì đăng kèo từ lịch đó. Số điện thoại chỉ hiện giữa chủ kèo và người đã được nhận.</p>
         </div>
-        <Button icon={Plus} onClick={openCreate}>{isAuthenticated ? 'Cáp kèo' : 'Đăng nhập để cáp kèo'}</Button>
+        {!viewOnly && <Button icon={Plus} onClick={openCreate}>{isAuthenticated ? 'Cáp kèo' : 'Đăng nhập để cáp kèo'}</Button>}
       </div>
 
       <div className="segmented" role="tablist">
         <button type="button" aria-pressed={tab === 'find'} onClick={() => set({ tab: '' })}><Search size={14} /> Tìm kèo</button>
-        <button type="button" aria-pressed={tab === 'mine'} onClick={() => (isAuthenticated ? set({ tab: 'mine' }) : needLogin())}><Trophy size={14} /> Kèo của tôi{pendingTotal ? ` (${pendingTotal})` : ''}</button>
+        {!viewOnly && <button type="button" aria-pressed={tab === 'mine'} onClick={() => (isAuthenticated ? set({ tab: 'mine' }) : needLogin())}><Trophy size={14} /> Kèo của tôi{pendingTotal ? ` (${pendingTotal})` : ''}</button>}
       </div>
+      {viewOnly && <Alert tone="info">Tài khoản {roleLabel.toLowerCase()} chỉ xem kèo. Người chơi mở và tham gia kèo bằng tài khoản khách hàng.</Alert>}
 
       {shared && tab === 'find' && (
         <div className="stack" style={{ '--stack-gap': '8px' }}>
@@ -243,7 +247,7 @@ export default function PickupPage() {
       ) : list.length === 0 ? (
         tab === 'mine'
           ? <EmptyState icon={Users} title="Bạn chưa có kèo nào" action={<Button icon={Plus} onClick={openCreate}>Cáp kèo</Button>}>Mở kèo trước rồi đặt sân sau, hoặc tham gia kèo của người khác.</EmptyState>
-          : <EmptyState icon={Search} title="Chưa có kèo phù hợp" action={<Button icon={Plus} onClick={openCreate}>Tự mở kèo</Button>}>Thử bỏ bớt bộ lọc, hoặc tự mở kèo để người chơi quanh bạn tham gia.</EmptyState>
+          : <EmptyState icon={Search} title="Chưa có kèo phù hợp" action={!viewOnly && <Button icon={Plus} onClick={openCreate}>Tự mở kèo</Button>}>Thử bỏ bớt bộ lọc, hoặc tự mở kèo để người chơi quanh bạn tham gia.</EmptyState>
       ) : (
         <div className="pickup-grid">
           {list.map((g) => <GameCard key={g.id} g={g} {...cardProps} />)}
@@ -451,7 +455,8 @@ function GameCard({ g, busy, onJoin, act, onEdit, onAttach }) {
   const [ml, mt] = MEMBER_STATUS[g.myStatus] || [];
   const inGame = g.myStatus === 'ACCEPTED';
   const asked = g.myStatus === 'PENDING';
-  const canJoin = !g.host && g.status === 'OPEN' && !inGame && !asked;
+  const notice = useLateNotice(g);
+  const canJoin = Boolean(onJoin) && !g.host && g.status === 'OPEN' && !inGame && !asked;
   const pct = g.neededPlayers ? Math.min(100, Math.round((g.acceptedPlayers / g.neededPlayers) * 100)) : 0;
   return (
     <article className="card card-pad stack pickup-card" style={{ '--stack-gap': '10px' }}>
@@ -501,8 +506,9 @@ function GameCard({ g, busy, onJoin, act, onEdit, onAttach }) {
       {!g.host && (
         <div className="row" style={{ '--row-gap': '8px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           {canJoin && <Button size="sm" icon={UserPlus} disabled={busy} onClick={() => onJoin(g)}>Xin vào kèo</Button>}
-          {(inGame || asked) && <Button size="sm" variant="ghost" icon={UserMinus} disabled={busy}
-            onClick={() => window.confirm(asked ? 'Rút yêu cầu vào kèo này?' : 'Rời kèo? Chủ kèo sẽ nhận thông báo.') && act(() => http.post(`/pickups/${g.id}/leave`), asked ? 'Đã rút yêu cầu' : 'Đã rời kèo')}>{asked ? 'Rút yêu cầu' : 'Rời kèo'}</Button>}
+          {inGame && !asked && notice.late && <small className="muted" style={{ marginRight: 'auto' }}>Kèo bắt đầu trong vòng {notice.hours} tiếng, không rời kèo được nữa. Có việc gấp hãy gọi chủ kèo.</small>}
+          {(asked || (inGame && !notice.late)) && <Button size="sm" variant="ghost" icon={UserMinus} disabled={busy}
+            onClick={() => window.confirm(asked ? 'Rút yêu cầu vào kèo này?' : `Rời kèo? Chủ kèo sẽ nhận thông báo. Sau mốc ${notice.hours} tiếng trước giờ chơi sẽ không rời được nữa.`) && act(() => http.post(`/pickups/${g.id}/leave`), asked ? 'Đã rút yêu cầu' : 'Đã rời kèo')}>{asked ? 'Rút yêu cầu' : 'Rời kèo'}</Button>}
         </div>
       )}
       {g.createdAt && <small className="muted">Đăng {timeAgo(g.createdAt)}</small>}
@@ -514,6 +520,8 @@ function HostPanel({ g, busy, act, onEdit, onAttach }) {
   const members = (g.members || []).filter((m) => m.status === 'PENDING' || m.status === 'ACCEPTED');
   const setStatus = (status, msg, confirm) => { if (confirm && !window.confirm(confirm)) return; act(() => http.put(`/pickups/${g.id}/status`, { status }), msg); };
   const live = g.status !== 'CANCELLED';
+  const notice = useLateNotice(g);
+  const lockedIn = notice.late && members.some((m) => m.status === 'ACCEPTED');
   return (
     <div className="stack pickup-host" style={{ '--stack-gap': '8px' }}>
       {live && !g.hasCourt && (
@@ -555,8 +563,11 @@ function HostPanel({ g, busy, act, onEdit, onAttach }) {
           {g.status === 'CLOSED'
             ? <Button size="sm" variant="soft" disabled={busy} onClick={() => setStatus('OPEN', 'Đã mở lại kèo')}>Mở lại</Button>
             : <Button size="sm" variant="soft" disabled={busy} onClick={() => setStatus('CLOSED', 'Đã ngừng nhận người')}>Ngừng nhận</Button>}
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setStatus('CANCELLED', 'Đã hủy kèo', `Hủy kèo? Mọi người trong kèo sẽ nhận thông báo.${g.hasCourt ? ' Lịch đặt sân của bạn vẫn giữ nguyên.' : ''}`)}>Hủy kèo</Button>
+          {!lockedIn && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setStatus('CANCELLED', 'Đã hủy kèo', `Hủy kèo? Mọi người trong kèo sẽ nhận thông báo.${g.hasCourt ? ' Lịch đặt sân của bạn vẫn giữ nguyên.' : ''}`)}>Hủy kèo</Button>}
         </div>
+      )}
+      {live && lockedIn && (
+        <small className="muted" style={{ textAlign: 'right' }}>Kèo bắt đầu trong vòng {notice.hours} tiếng và đã có người nhận lời nên không hủy được. Có việc gấp hãy gọi cho từng người.</small>
       )}
     </div>
   );

@@ -18,6 +18,7 @@ import sportevent083.DANTsportevent083.promotion.repository.PointTransactionRepo
 import sportevent083.DANTsportevent083.promotion.repository.UserVoucherRepository;
 import sportevent083.DANTsportevent083.user.entity.User;
 import sportevent083.DANTsportevent083.user.repository.UserRepository;
+import sportevent083.DANTsportevent083.venue.entity.Venue;
 
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
@@ -130,13 +131,20 @@ public class LoyaltyService {
         return VoucherResponse.from(v);
     }
 
-    /** Checks a code for this user and amount without changing anything. */
-    public VoucherCheck check(Long userId, String code, double amount) {
+    /**
+     * Checks a code for this user, venue and amount without changing anything. Vouchers are funded by SportEvent, so they
+     * only work at venues whose owner joined the programme; the welcome voucher is for the customer's first booking.
+     */
+    public VoucherCheck check(Long userId, String code, double amount, Venue venue) {
         if (code == null || code.isBlank()) return new VoucherCheck(null, 0, null, false);
         UserVoucher v = vouchers.findByCodeIgnoreCase(code.trim()).orElse(null);
         if (v == null || !v.getUserId().equals(userId)) return new VoucherCheck(null, 0, "Mã giảm giá không hợp lệ hoặc không thuộc tài khoản của bạn.", false);
         if (v.getStatus() == UserVoucher.Status.USED) return new VoucherCheck(v, 0, "Mã giảm giá này đã được sử dụng.", false);
         if (!v.isUsable()) return new VoucherCheck(v, 0, "Mã giảm giá đã hết hạn.", false);
+        if (venue != null && !venue.takesPlatformVouchers())
+            return new VoucherCheck(v, 0, "Sân này chưa tham gia chương trình ưu đãi SportEvent nên chưa áp dụng được voucher.", false);
+        if (SOURCE_WELCOME.equals(v.getSource()) && bookings.countByUserIdAndStatusNot(userId, BookingStatus.CANCELLED) > 0)
+            return new VoucherCheck(v, 0, "Voucher chào mừng chỉ áp dụng cho lịch đặt sân đầu tiên.", false);
         double min = v.getMinSpend() == null ? 0 : v.getMinSpend();
         if (amount < min) return new VoucherCheck(v, 0, "Đơn cần tối thiểu " + PromotionDtos.vnd(min) + " để dùng mã này.", false);
         double discount = v.discountFor(amount);

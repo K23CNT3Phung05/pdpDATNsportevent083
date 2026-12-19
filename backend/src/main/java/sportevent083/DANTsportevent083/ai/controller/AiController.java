@@ -14,6 +14,7 @@ import sportevent083.DANTsportevent083.common.dto.ApiResponse;
 import java.util.List;
 import java.util.Map;
 
+/** Chatbot connected to Google Gemini: open to guests; signed-in users also get answers about their own records. */
 @RestController
 @RequestMapping("/api/ai")
 public class AiController {
@@ -26,30 +27,29 @@ public class AiController {
 
     @GetMapping("/status")
     public ResponseEntity<Map<String, Object>> getChatStatus() {
+        boolean gemini = geminiAiService.isGeminiConfigured();
         return ResponseEntity.ok(Map.of(
                 "available", true,
-                "geminiConfigured", geminiAiService.isGeminiConfigured(),
-                "mode", geminiAiService.isGeminiConfigured() ? "GEMINI_CONFIGURED" : "LOCAL"
+                "geminiConfigured", gemini,
+                "model", gemini ? geminiAiService.model() : "",
+                "mode", gemini ? "GEMINI" : "LOCAL"
         ));
     }
 
     @PostMapping("/chat")
-    public ResponseEntity<ApiResponse<AiConsultationResponse>> chat(
-            Authentication authentication,
-            @Valid @RequestBody AiConsultationRequest request) {
-        String email = (authentication != null && authentication.isAuthenticated() && !"anonymousUser".equals(authentication.getName()))
-                ? authentication.getName() : null;
-        AiConsultationResponse response = geminiAiService.consult(request, email);
+    public ResponseEntity<ApiResponse<AiConsultationResponse>> chat(Authentication authentication, @Valid @RequestBody AiConsultationRequest request) {
+        AiConsultationResponse response = geminiAiService.consult(request, signedIn(authentication) ? authentication.getName() : null);
         return ResponseEntity.ok(ApiResponse.success(
-                "GEMINI".equals(response.provider()) ? "Gemini đã trả lời" : "Trợ lý dự phòng đã trả lời",
-                response));
+                "GEMINI".equals(response.provider()) ? "Gemini đã trả lời" : "Trợ lý dự phòng đã trả lời", response));
     }
 
     @GetMapping("/history")
     public ResponseEntity<List<AiLog>> getHistory(Authentication authentication) {
-        if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getName())) {
-            throw new AuthenticationCredentialsNotFoundException("Bạn cần đăng nhập để xem lịch sử tư vấn AI.");
-        }
+        if (!signedIn(authentication)) throw new AuthenticationCredentialsNotFoundException("Bạn cần đăng nhập để xem lịch sử chat.");
         return ResponseEntity.ok(geminiAiService.getHistory(authentication.getName()));
+    }
+
+    private static boolean signedIn(Authentication a) {
+        return a != null && a.isAuthenticated() && !"anonymousUser".equals(a.getName());
     }
 }

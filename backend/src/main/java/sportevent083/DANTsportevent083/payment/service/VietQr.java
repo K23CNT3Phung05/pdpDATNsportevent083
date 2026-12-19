@@ -64,12 +64,6 @@ public final class VietQr {
         return new String[]{b, no, name};
     }
 
-    /** "1234 5678 9012" → "••••9012" for places where the full number is not needed. */
-    public static String mask(String accountNo) {
-        if (accountNo == null || accountNo.length() < 4) return accountNo;
-        return "••••" + accountNo.substring(accountNo.length() - 4);
-    }
-
     /** Transfer content the owner matches against the bank statement: "SE083 SEAB12CD34". */
     public static String transferContent(String code) {
         String c = code == null ? "" : code.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");

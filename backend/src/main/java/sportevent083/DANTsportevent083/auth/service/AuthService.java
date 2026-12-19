@@ -138,7 +138,7 @@ public class AuthService {
         UserToken token = new UserToken();
         token.setUserId(userId);
         token.setToken(tokenValue);
-        token.setExpiryDate(LocalDateTime.now().plusDays(7));
+        token.setExpiresAt(LocalDateTime.now().plusDays(7));
         token.setIsRevoked(false);
 
         userTokenRepository.save(token);

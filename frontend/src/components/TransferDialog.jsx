@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Clock3, Copy, Landmark, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Clock3, Copy, ImageDown, Landmark, ShieldCheck } from 'lucide-react';
 import { Alert, Button, Modal, Skeleton, formatVnd, useToast } from './ui';
 import { http } from '../services/http';
+import { saveQrImage } from './qrImage';
 
 /**
  * Pay a booking (or a weekly series) by bank transfer with VietQR.
@@ -99,7 +100,8 @@ export default function TransferDialog({ bookingId, open, onClose, onChanged }) 
               <div className="transfer-grid">
                 <div className="transfer-qr">
                   {qr ? <img src={qr} alt="Mã VietQR chuyển khoản" /> : <Skeleton width={220} height={220} radius={12} />}
-                  <small className="muted">Mở app ngân hàng → Quét QR</small>
+                  {qr && <Button size="sm" variant="soft" icon={ImageDown} onClick={() => saveQrImage(qr, `VietQR-${info.content || 'coc'}`)}>Lưu ảnh QR</Button>}
+                  <small className="muted">App ngân hàng → Quét QR → chọn ảnh đã lưu</small>
                 </div>
                 <dl className="transfer-lines">
                   <div><dt>Số tiền</dt><dd><strong className="text-brand" style={{ fontSize: 20 }}>{formatVnd(info.amount)}</strong>

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   CalendarDays, ChevronDown, Gift, Handshake, Home, LayoutDashboard, LogIn, LogOut, Mail, MapPin, MessageCircle, Newspaper,
   Phone, ShieldCheck, ShoppingBag, Trophy, UserRound, Users, Volleyball,
@@ -63,7 +63,7 @@ function SlidingNav() {
 }
 
 function AccountMenu() {
-  const { user, role, roleLabel, homePath, logout } = useAuth();
+  const { user, role, roleLabel, homePath, accountPath, logout } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -101,10 +101,12 @@ function AccountMenu() {
               {role === 'ADMIN' ? 'Trang quản trị' : 'Bảng điều khiển'}
             </button>
           )}
-          <button type="button" className="menu-item" role="menuitem" onClick={() => go('/profile')}><UserRound size={17} /> Hồ sơ của tôi</button>
-          <button type="button" className="menu-item" role="menuitem" onClick={() => go('/my-bookings')}><CalendarDays size={17} /> Lịch đặt sân</button>
-          <button type="button" className="menu-item" role="menuitem" onClick={() => go('/rewards')}><Gift size={17} /> Ưu đãi & điểm thưởng</button>
-          {role === 'CUSTOMER' && <button type="button" className="menu-item" role="menuitem" onClick={() => go('/partner')}><Handshake size={17} /> Trở thành đối tác</button>}
+          <button type="button" className="menu-item" role="menuitem" onClick={() => go(accountPath)}><UserRound size={17} /> {role === 'CUSTOMER' ? 'Hồ sơ của tôi' : 'Tài khoản của tôi'}</button>
+          {role === 'CUSTOMER' && <>
+            <button type="button" className="menu-item" role="menuitem" onClick={() => go('/my-bookings')}><CalendarDays size={17} /> Lịch đặt sân</button>
+            <button type="button" className="menu-item" role="menuitem" onClick={() => go('/rewards')}><Gift size={17} /> Ưu đãi & điểm thưởng</button>
+            <button type="button" className="menu-item" role="menuitem" onClick={() => go('/partner')}><Handshake size={17} /> Trở thành đối tác</button>
+          </>}
           <div className="menu-sep" />
           <button type="button" className="menu-item is-danger" role="menuitem" onClick={signOut}><LogOut size={17} /> Đăng xuất</button>
         </div>
@@ -114,7 +116,7 @@ function AccountMenu() {
 }
 
 function Footer() {
-  const { role } = useAuth();
+  const { role, accountPath } = useAuth();
   const site = useSite();
   return (
     <footer className="shell-footer">
@@ -150,6 +152,7 @@ function Footer() {
           <h4>Đối tác</h4>
           <ul>
             {role === 'ORGANIZER' && <li><Link to="/organizer/dashboard">Quản lý giải của tôi</Link></li>}
+            {role === 'OWNER' && <li><Link to="/owner/dashboard">Kênh chủ sân</Link></li>}
             {role === 'ADMIN' && <li><Link to="/admin/dashboard">Trang quản trị</Link></li>}
             {!['OWNER', 'ORGANIZER', 'ADMIN'].includes(role) && <>
               <li><Link to="/partner">Đăng ký làm chủ sân</Link></li>
@@ -160,9 +163,11 @@ function Footer() {
         <div>
           <h4>Tài khoản</h4>
           <ul>
-            <li><Link to="/profile">Hồ sơ</Link></li>
-            <li><Link to="/my-bookings">Lịch đặt sân</Link></li>
-            <li><Link to="/rewards">Ưu đãi & điểm thưởng</Link></li>
+            {role && role !== 'CUSTOMER' ? <li><Link to={accountPath}>Tài khoản của tôi</Link></li> : <>
+              <li><Link to="/profile">Hồ sơ</Link></li>
+              <li><Link to="/my-bookings">Lịch đặt sân</Link></li>
+              <li><Link to="/rewards">Ưu đãi & điểm thưởng</Link></li>
+            </>}
             {!role && <li><Link to="/forgot-password">Quên mật khẩu</Link></li>}
           </ul>
         </div>
@@ -176,11 +181,11 @@ function Footer() {
 }
 
 function TabBar() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, accountPath } = useAuth();
   const nav = useNav();
   const tabs = [
     ...nav.slice(0, 4),
-    isAuthenticated ? { to: '/profile', label: 'Tài khoản', icon: UserRound } : { to: '/login', label: 'Đăng nhập', icon: LogIn },
+    isAuthenticated ? { to: accountPath, label: 'Tài khoản', icon: UserRound } : { to: '/login', label: 'Đăng nhập', icon: LogIn },
   ];
   return (
     <nav className="tabbar" aria-label="Điều hướng nhanh">
@@ -195,8 +200,6 @@ export default function PublicLayout() {
   const { isAuthenticated, role } = useAuth();
   const location = useLocation();
   const [scrolled, setScrolled] = useState(false);
-  // Court owners work in their own channel; the only customer page they open is a court page, as a preview.
-  const ownerPreview = role === 'OWNER' && /^\/venues\/[^/]+$/.test(location.pathname);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -205,23 +208,16 @@ export default function PublicLayout() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  if (role === 'OWNER' && !ownerPreview) return <Navigate to="/owner/dashboard" replace />;
-
-  if (ownerPreview) {
-    return (
-      <div className="shell">
-        <div className="owner-preview-bar">
-          <span>Bạn đang xem trang sân như khách hàng nhìn thấy.</span>
-          <Link to="/owner/venues">Về kênh chủ sân</Link>
-        </div>
-        <main id="main" className="shell-main"><Outlet /></main>
-      </div>
-    );
-  }
-
   return (
     <div className="shell">
       <a href="#main" className="sr-only">Bỏ qua điều hướng</a>
+      {/* Court owners browse the site the way customers see it, one click away from their own channel. */}
+      {role === 'OWNER' && (
+        <div className="owner-preview-bar">
+          <span>Bạn đang xem website như khách hàng nhìn thấy.</span>
+          <Link to="/owner/dashboard">Về kênh chủ sân</Link>
+        </div>
+      )}
       <header className={`shell-header${scrolled ? ' is-scrolled' : ''}`}>
         <div className="container shell-header-inner">
           <Brand />

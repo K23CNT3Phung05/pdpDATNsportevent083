@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CupSoda, Lock, ScanLine } from 'lucide-react';
+import { CupSoda, Lock, ScanLine, UserPlus } from 'lucide-react';
 import { formatVnd } from '../../components/ui';
-import { isLive, slotRange, ymd } from './ownerShared';
+import { isLive, liveStatus, slotRange, ymd } from './ownerShared';
 
 const STATE = {
   busy: 'Đang có khách',
@@ -56,7 +56,14 @@ export function courtStates(venue, { bookings, blocks, orders }, now) {
 }
 
 /** Board of courts for all the owner's open venues, so the counter sees at a glance which court is busy and where to bring orders. */
-export default function CourtBoard({ venues, bookings, blocks = [], orders = [], now, onOpen }) {
+/** The slot a customer standing at the counter would take now: the one running, else the next one today. */
+function slotNow(venue, mins) {
+  const slots = Array.isArray(venue.slots) ? venue.slots : [];
+  return slots.find((s) => { const [a, b] = slotRange(s); return a <= mins && mins < b; })
+    || slots.filter((s) => slotRange(s)[0] > mins).sort((a, b) => slotRange(a)[0] - slotRange(b)[0])[0] || null;
+}
+
+export default function CourtBoard({ venues, bookings, blocks = [], orders = [], now, onOpen, onWalkIn, onBlock }) {
   const [venueId, setVenueId] = useState('');
   const rows = useMemo(() => venues
     .filter((v) => v.active !== false && v.status === 'APPROVED')
@@ -66,6 +73,8 @@ export default function CourtBoard({ venues, bookings, blocks = [], orders = [],
   const all = rows.flatMap((r) => r.courts);
   const busy = all.filter((c) => c.state === 'busy').length;
   const drinks = all.reduce((s, c) => s + c.drinks.length, 0);
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const fill = (v) => { const s = liveStatus(v, bookings, now); return `${s.todays.length}/${(v.slots || []).length} ca (${s.occupancy}%)`; };
 
   return (
     <section className="card card-pad stack" style={{ '--stack-gap': '16px' }} aria-label="Bảng sân con trực tiếp">
@@ -90,7 +99,7 @@ export default function CourtBoard({ venues, bookings, blocks = [], orders = [],
         <div key={v.id} className="stack" style={{ '--stack-gap': '10px' }}>
           <div className="row-between">
             <Link to={`/owner/venues/${v.id}`} className="court-venue">{v.name}</Link>
-            <small className="muted">{courts.filter((c) => c.state === 'busy').length}/{courts.length} có khách · {v.sportName}</small>
+            <small className="muted">{courts.filter((c) => c.state === 'busy').length}/{courts.length} có khách · {v.sportName} · lấp đầy hôm nay {fill(v)}</small>
           </div>
           <div className="court-grid">
             {courts.map((c) => {
@@ -120,6 +129,12 @@ export default function CourtBoard({ venues, bookings, blocks = [], orders = [],
                   )}
                   {c.state === 'free' && (
                     <span className="court-tile-body"><small>{c.next ? `Khách tiếp theo ${hm(slotRange(c.next)[0])}` : 'Không còn lịch hôm nay'}</small></span>
+                  )}
+                  {c.state === 'free' && onWalkIn && slotNow(v, mins) && (
+                    <span className="row" style={{ '--row-gap': '6px', flexWrap: 'wrap', marginTop: 6 }}>
+                      <button type="button" className="btn btn-sm" onClick={() => onWalkIn(v, ymd(now), slotNow(v, mins), c.no)}><UserPlus size={13} /> Khách tại quầy</button>
+                      {onBlock && <button type="button" className="btn btn-sm btn-ghost" onClick={() => onBlock(v, ymd(now), slotNow(v, mins), c.no)}><Lock size={13} /> Khóa</button>}
+                    </span>
                   )}
                   {c.state === 'done' && <span className="court-tile-body"><small>{c.played} lượt hôm nay</small></span>}
                   {c.drinks.length > 0 && (

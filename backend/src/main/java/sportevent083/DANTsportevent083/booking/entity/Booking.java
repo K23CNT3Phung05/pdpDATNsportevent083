@@ -77,8 +77,13 @@ public class Booking {
     @Column(name = "voucher_code", length = 40)
     private String voucherCode;
 
+    /** Voucher discount. Vouchers are issued by the platform, which pays this amount back to the venue owner. */
     @Column(name = "discount_amount")
     private Double discountAmount;
+
+    /** When the platform paid the owner back the voucher discount of this booking (monthly settlement). */
+    @Column(name = "voucher_settled_at")
+    private LocalDateTime voucherSettledAt;
 
     @Column(name = "points_earned")
     private Integer pointsEarned;

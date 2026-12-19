@@ -5,39 +5,17 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-import java.time.LocalDateTime;
-
+/** Login session token (row of user_tokens with purpose LOGIN). */
 @Entity
-@Table(name = "user_tokens")
+@DiscriminatorValue("LOGIN")
 @Getter
 @Setter
 @NoArgsConstructor
-public class UserToken {
+public class UserToken extends AuthToken {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(name = "user_id", nullable = false)
-    private Long userId;
-
-    @Column(nullable = false, unique = true, length = 255)
+    @Column(unique = true, length = 255)
     private String token;
 
-    @Column(name = "expiry_date", nullable = false)
-    private LocalDateTime expiryDate;
-
-    @Column(name = "is_revoked", nullable = false)
+    @Column(name = "is_revoked")
     private Boolean isRevoked = false;
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt;
-
-    @PrePersist
-    protected void onCreate() {
-        createdAt = LocalDateTime.now();
-        if (isRevoked == null) {
-            isRevoked = false;
-        }
-    }
 }

@@ -4,7 +4,8 @@ import { Archive, ArrowLeft, BadgePercent, CalendarDays, Coffee, Eye, LineChart,
 import { Alert, Button, EmptyState, formatVnd, timeAgo } from '../../components/ui';
 import PriceRulesManager from '../../components/PriceRulesManager';
 import { venueImage, venueImageFallback } from '../../utils/sportImages';
-import { ORDER_STATUS, ProductTable, RevenueBars, VENUE_STATUS, dayLabel, liveStatus, plusDays, revenueFor, today } from './ownerShared';
+import { ORDER_STATUS, ProductTable, VENUE_STATUS, dayLabel, liveStatus, plusDays, revenueFor, today } from './ownerShared';
+import { ColumnChart } from '../../components/charts';
 
 /** True once the slot has ended (today) — such a slot can no longer be sold. */
 const slotOver = (day, slot) => {
@@ -120,7 +121,7 @@ export function SlotGrid({ venue, bookings, onOpen, day, blocks = [], onBlock, o
 
 export default function OwnerVenueDetailPage() {
   const { venueId } = useParams();
-  const { venues, bookings, orders, products, blocks = [], busy, actions, venueActions } = useOutletContext();
+  const { venues, bookings, orders, products, blocks = [], actions, venueActions } = useOutletContext();
   const [tab, setTab] = useState('today');
   const [day, setDay] = useState(today());
   const v = venues.find((x) => String(x.id) === venueId);
@@ -131,7 +132,11 @@ export default function OwnerVenueDetailPage() {
     if (!v) return { days: [] };
     const days = Array.from({ length: 30 }, (_, i) => plusDays(i - 29));
     return {
-      days: days.map((d) => { const r = revenueFor({ bookings, orders, from: d, to: d, venueId: v.id }); return { date: d, value: r.total, count: r.count }; }),
+      days: days.map((d) => {
+        const r = revenueFor({ bookings, orders, from: d, to: d, venueId: v.id });
+        const dow = new Date(`${d}T12:00:00`).getDay();
+        return { key: d, label: String(Number(d.slice(8))), long: dayLabel(d), values: [r.court, r.counter], count: r.count, current: d === today(), weekend: dow === 0 || dow === 6 };
+      }),
       month: revenueFor({ bookings, orders, from: `${month}-01`, to: `${month}-31`, venueId: v.id }),
     };
   }, [v, bookings, orders, month]);
@@ -252,9 +257,9 @@ export default function OwnerVenueDetailPage() {
         <section className="card card-pad stack" style={{ '--stack-gap': '14px' }}>
           <div className="row-between" style={{ flexWrap: 'wrap' }}>
             <div><h2 className="h3">Doanh thu 30 ngày</h2><p className="muted" style={{ fontSize: 13.5 }}>Tiền đã thu (sân + quầy) theo ngày chơi. Rê chuột lên cột để xem số tiền.</p></div>
-            <strong style={{ fontSize: 20 }}>{formatVnd(rev30.days.reduce((s, d) => s + d.value, 0))}</strong>
+            <strong style={{ fontSize: 20 }}>{formatVnd(rev30.days.reduce((s, d) => s + d.values[0] + d.values[1], 0))}</strong>
           </div>
-          <RevenueBars days={rev30.days} />
+          <ColumnChart rows={rev30.days} series={[{ label: 'Tiền sân', color: 'var(--chart-1)' }, { label: 'Tiền quầy', color: 'var(--chart-2)' }]} averageLabel="TB/ngày" note="Doanh thu 30 ngày" />
           <div className="stat-grid">
             <div className="stat-tile"><small>Tiền sân (tháng)</small><strong>{formatVnd(m.court)}</strong></div>
             <div className="stat-tile"><small>Tiền quầy (tháng)</small><strong>{formatVnd(m.counter)}</strong></div>

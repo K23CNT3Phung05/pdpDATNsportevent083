@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { CalendarDays, ClipboardList, List, Search } from 'lucide-react';
-import { EmptyState } from '../../components/ui';
+import { Building2, CalendarDays, CalendarRange, ClipboardList, List, Plus, Search } from 'lucide-react';
+import { Button, EmptyState } from '../../components/ui';
 import { BookingRow, isFresh, isUpcoming, slotStart, today } from './ownerShared';
 import OwnerBookingCalendar from './OwnerBookingCalendar';
+import OwnerDaySchedule from './OwnerSchedulePage';
+
+const VIEWS = ['day', 'calendar', 'list'];
 
 const FILTERS = [['MONEY', 'Cọc & hoàn tiền'], ['NEW', 'Mới đặt (24h)'], ['PENDING', 'Chờ xác nhận'], ['UPCOMING', 'Sắp tới'], ['TODAY', 'Hôm nay'], ['UNPAID', 'Chưa thu tiền'], ['DONE', 'Hoàn tất'], ['CANCELLED', 'Đã hủy'], ['ALL', 'Tất cả']];
 const MONEY_STAGES = ['AWAITING_TRANSFER', 'TRANSFER_CLAIMED', 'REFUND_DUE'];
@@ -22,7 +25,7 @@ const PASS = {
 /** Every booking on the owner's courts, with approve / collect / complete / cancel in place. */
 export default function OwnerBookingsPage() {
   const { venues, activeVenues = [], bookings, blocks = [], busy, actions, venueActions } = useOutletContext();
-  const [view, setView] = useState(() => localStorage.getItem('owner.bookings.view') || 'calendar');
+  const [view, setView] = useState(() => (VIEWS.includes(localStorage.getItem('owner.bookings.view')) ? localStorage.getItem('owner.bookings.view') : 'day'));
   const changeView = (v) => { setView(v); localStorage.setItem('owner.bookings.view', v); };
   const [filter, setFilter] = useState(() => (bookings.some(PASS.MONEY) ? 'MONEY' : bookings.some((b) => b.status === 'PENDING') ? 'PENDING' : bookings.some(isFresh) ? 'NEW' : 'UPCOMING'));
   const [venue, setVenue] = useState('');
@@ -49,29 +52,34 @@ export default function OwnerBookingsPage() {
           <span className="eyebrow-tag">Lịch đặt</span>
           <h1 className="h2" style={{ marginTop: 6 }}>Lịch đặt của khách</h1>
           <p className="muted" style={{ fontSize: 14 }}>
-            {view === 'calendar'
-              ? 'Xem ngày nào sân kín, khung giờ nào đã có khách, giờ nào còn trống. Khách đặt khung trống thì lịch tự xác nhận; bấm vào ca để thu tiền hoặc hủy nếu sân có sự cố.'
-              : 'Lịch khách đặt tự xác nhận. Ghi nhận đã thu tiền khi khách trả, hoàn tất sau khi khách chơi xong để khách được cộng điểm, hủy kèm lý do nếu sân có sự cố.'}
+            {view === 'day'
+              ? 'Từng khung giờ trong ngày của mọi sân con: đặt hộ khách gọi điện, khóa giờ bảo trì, bấm ca đã đặt để thu tiền hoặc hủy.'
+              : view === 'calendar'
+                ? 'Xem ngày nào sân kín, khung giờ nào đã có khách, giờ nào còn trống. Khách đặt khung trống thì lịch tự xác nhận; bấm vào ca để thu tiền hoặc hủy nếu sân có sự cố.'
+                : 'Lịch khách đặt tự xác nhận. Ghi nhận đã thu tiền khi khách trả, hoàn tất sau khi khách chơi xong để khách được cộng điểm, hủy kèm lý do nếu sân có sự cố.'}
           </p>
         </div>
         <div className="row" style={{ '--row-gap': '8px', flexWrap: 'wrap' }}>
-          {activeVenues.length > 1 && view === 'calendar' && (
+          {activeVenues.length > 1 && view !== 'list' && (
             <select className="control" style={{ width: 230 }} value={venue} onChange={(e) => setVenue(e.target.value)} aria-label="Chọn sân trên lịch">
               <option value="">Tất cả {activeVenues.length} sân</option>
               {activeVenues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select>
           )}
           <div className="segmented" role="group" aria-label="Kiểu hiển thị">
-            <button type="button" aria-pressed={view === 'calendar'} onClick={() => changeView('calendar')}><CalendarDays size={15} /> Lịch</button>
+            <button type="button" aria-pressed={view === 'day'} onClick={() => changeView('day')}><CalendarDays size={15} /> Ngày</button>
+            <button type="button" aria-pressed={view === 'calendar'} onClick={() => changeView('calendar')}><CalendarRange size={15} /> Tháng</button>
             <button type="button" aria-pressed={view === 'list'} onClick={() => changeView('list')}><List size={15} /> Danh sách{count('NEW') ? ` (${count('NEW')} mới)` : ''}</button>
           </div>
         </div>
       </div>
-      {view === 'calendar' ? (
+      {view !== 'list' ? (
         <div className="card card-pad">
           {calVenues.length === 0
-            ? <EmptyState icon={CalendarDays} title="Chưa có sân đang kinh doanh">Thêm sân và khung giờ để xem lịch.</EmptyState>
-            : <OwnerBookingCalendar venues={calVenues} bookings={bookings} blocks={blocks} actions={actions} venueActions={venueActions} />}
+            ? <EmptyState icon={Building2} title="Chưa có sân đang kinh doanh" action={<Button icon={Plus} onClick={venueActions.add}>Thêm sân</Button>}>Thêm sân và khung giờ để xem lịch.</EmptyState>
+            : view === 'day'
+              ? <OwnerDaySchedule venues={calVenues} bookings={bookings} blocks={blocks} actions={actions} venueActions={venueActions} />
+              : <OwnerBookingCalendar venues={calVenues} bookings={bookings} blocks={blocks} actions={actions} venueActions={venueActions} />}
         </div>
       ) : (
       <div className="card card-pad stack" style={{ '--stack-gap': '14px' }}>

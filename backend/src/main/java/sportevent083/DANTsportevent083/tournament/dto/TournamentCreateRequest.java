@@ -46,9 +46,15 @@ public record TournamentCreateRequest(
         @Size(max = 500)
         String imageUrl,
 
-        TournamentStatus status
+        TournamentStatus status,
+
+        @DecimalMin(value = "-90", message = "Vĩ độ không hợp lệ") @DecimalMax(value = "90", message = "Vĩ độ không hợp lệ")
+        Double latitude,
+
+        @DecimalMin(value = "-180", message = "Kinh độ không hợp lệ") @DecimalMax(value = "180", message = "Kinh độ không hợp lệ")
+        Double longitude
 ) {
     public TournamentCreateRequest(String name, String description, LocalDate startDate, LocalDate endDate, Integer maxTeams) {
-        this(name, description, startDate, endDate, maxTeams, null, null, null, null, null, null, null, null);
+        this(name, description, startDate, endDate, maxTeams, null, null, null, null, null, null, null, null, null, null);
     }
 }

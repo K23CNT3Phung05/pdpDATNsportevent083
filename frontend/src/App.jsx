@@ -30,7 +30,6 @@ const RewardsPage = lazy(() => import('./pages/roles/RewardsPage'));
 
 const OwnerLayout = lazy(() => import('./pages/owner/OwnerLayout'));
 const OwnerOverviewPage = lazy(() => import('./pages/owner/OwnerOverviewPage'));
-const OwnerSchedulePage = lazy(() => import('./pages/owner/OwnerSchedulePage'));
 const OwnerBookingsPage = lazy(() => import('./pages/owner/OwnerBookingsPage'));
 const OwnerVenuesPage = lazy(() => import('./pages/owner/OwnerVenuesPage'));
 const OwnerVenueDetailPage = lazy(() => import('./pages/owner/OwnerVenueDetailPage'));
@@ -51,7 +50,10 @@ const AdminTournamentsPage = lazy(() => import('./pages/admin/AdminTournamentsPa
 const AdminReviewsPage = lazy(() => import('./pages/admin/AdminReviewsPage'));
 const AdminManagementPage = lazy(() => import('./pages/admin/AdminManagementPage'));
 const AdminComplaintsPage = lazy(() => import('./pages/admin/AdminComplaintsPage'));
-const AdminAccountPage = lazy(() => import('./pages/admin/AdminAccountPage'));
+const AccountPage = lazy(() => import('./pages/roles/AccountPage'));
+
+// Booking, buying, rewards and partner sign-up are the customer's own features.
+const CUSTOMER = ['CUSTOMER'];
 
 export default function App() {
   return (
@@ -70,11 +72,12 @@ export default function App() {
             <Route path="/news" element={<NewsPage />} />
             <Route path="/payment/vnpay-return" element={<VnPayReturnPage />} />
             <Route path="/news/:id" element={<NewsDetailPage />} />
-            <Route path="/profile" element={<ProtectedRoute><CustomerDashboardPage /></ProtectedRoute>} />
-            <Route path="/my-bookings" element={<ProtectedRoute><CustomerDashboardPage /></ProtectedRoute>} />
-            <Route path="/partner" element={<ProtectedRoute><PartnerRequestPage /></ProtectedRoute>} />
-            <Route path="/rewards" element={<ProtectedRoute><RewardsPage /></ProtectedRoute>} />
-            <Route path="/organizer/dashboard" element={<ProtectedRoute allowedRoles={['ORGANIZER', 'ADMIN']}><OrganizerDashboardPage /></ProtectedRoute>} />
+            <Route path="/profile" element={<ProtectedRoute allowedRoles={CUSTOMER}><CustomerDashboardPage /></ProtectedRoute>} />
+            <Route path="/my-bookings" element={<ProtectedRoute allowedRoles={CUSTOMER}><CustomerDashboardPage /></ProtectedRoute>} />
+            <Route path="/partner" element={<ProtectedRoute allowedRoles={CUSTOMER}><PartnerRequestPage /></ProtectedRoute>} />
+            <Route path="/rewards" element={<ProtectedRoute allowedRoles={CUSTOMER}><RewardsPage /></ProtectedRoute>} />
+            <Route path="/organizer/account" element={<ProtectedRoute allowedRoles={['ORGANIZER']}><AccountPage /></ProtectedRoute>} />
+            <Route path="/organizer/dashboard" element={<ProtectedRoute allowedRoles={['ORGANIZER']}><OrganizerDashboardPage /></ProtectedRoute>} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
 
@@ -86,7 +89,7 @@ export default function App() {
           <Route path="/owner" element={<ProtectedRoute allowedRoles={['OWNER']}><OwnerLayout /></ProtectedRoute>}>
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<OwnerOverviewPage />} />
-            <Route path="schedule" element={<OwnerSchedulePage />} />
+            <Route path="schedule" element={<Navigate to="/owner/bookings" replace />} />
             <Route path="check-in" element={<OwnerCheckInPage />} />
             <Route path="bookings" element={<OwnerBookingsPage />} />
             <Route path="venues" element={<OwnerVenuesPage />} />
@@ -110,7 +113,7 @@ export default function App() {
             <Route path="reviews" element={<AdminReviewsPage />} />
             <Route path="complaints" element={<AdminComplaintsPage />} />
             <Route path="management" element={<AdminManagementPage />} />
-            <Route path="account" element={<AdminAccountPage />} />
+            <Route path="account" element={<AccountPage />} />
             <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
           </Route>
         </Routes>

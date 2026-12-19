@@ -17,10 +17,11 @@ const iconFor = (type = '') => (TYPE_ICONS.find(([re]) => re.test(type)) || [nul
 /** Where a notification leads, so "Xem" opens the page that needs action. */
 function linkFor(type = '', role = '') {
   const owner = role === 'OWNER';
-  if (/PICKUP/i.test(type)) return '/ghep-keo?tab=mine';
-  if (/COMPLAINT/i.test(type)) return role === 'ADMIN' ? '/admin/complaints' : owner ? '/owner/feedback' : role === 'ORGANIZER' ? '/organizer/dashboard' : '/profile';
-  if (/BOOK|PAY/i.test(type)) return owner ? '/owner/bookings' : '/my-bookings';
-  if (/ORDER|SHOP/i.test(type)) return owner ? '/owner/orders' : '/profile';
+  const customer = role === 'CUSTOMER';
+  if (/PICKUP/i.test(type)) return customer ? '/ghep-keo?tab=mine' : null;
+  if (/COMPLAINT/i.test(type)) return role === 'ADMIN' ? '/admin/complaints' : owner ? '/owner/feedback' : role === 'ORGANIZER' ? '/organizer/dashboard' : customer ? '/profile' : null;
+  if (/BOOK|PAY/i.test(type)) return owner ? '/owner/bookings' : customer ? '/my-bookings' : null;
+  if (/ORDER|SHOP/i.test(type)) return owner ? '/owner/orders' : customer ? '/profile' : null;
   if (/RENTAL/i.test(type)) return owner ? '/owner/rentals' : role === 'ORGANIZER' ? '/organizer/dashboard' : null;
   if (/TOURN|TEAM|MATCH|REGIS/i.test(type)) return role === 'ORGANIZER' ? '/organizer/dashboard' : '/tournaments';
   if (/VENUE|REVIEW/i.test(type)) return owner ? '/owner/venues' : null;

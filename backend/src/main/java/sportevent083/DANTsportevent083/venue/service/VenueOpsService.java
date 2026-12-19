@@ -50,7 +50,9 @@ public class VenueOpsService {
                              String note, Status status, Double listedPrice, Double agreedPrice, String ownerNote,
                              Long bookingId, LocalDateTime decidedAt, LocalDateTime createdAt) { }
 
-    public record RentalRequest(Long venueId, Long tournamentId, LocalDate playDate, String timeSlot, String matchLabel, String note) { }
+    /** timeSlots rents several slots of the day (or the whole day) in one go; timeSlot alone still rents one. */
+    public record RentalRequest(Long venueId, Long tournamentId, LocalDate playDate, String timeSlot, List<String> timeSlots,
+                                String matchLabel, String note) { }
 
     public record RentalDecision(Double agreedPrice, String note) { }
 
@@ -130,12 +132,15 @@ public class VenueOpsService {
 
     /* ---------------------------------------------------------------- rental requests */
 
-    /** Organizer: ask an owner for a slot to play a match of one of the organizer's tournaments. */
+    /** Organizer: ask an owner for one or more slots of a day to play matches of one of the organizer's tournaments. */
     @Transactional
-    public RentalView requestRental(String email, RentalRequest request) {
+    public List<RentalView> requestRental(String email, RentalRequest request) {
         User organizer = user(email);
-        if (request == null || request.venueId() == null || request.tournamentId() == null || request.playDate() == null
-                || request.timeSlot() == null || request.timeSlot().isBlank()) {
+        List<String> wanted = request == null ? List.of() : java.util.stream.Stream.concat(
+                        request.timeSlots() == null ? java.util.stream.Stream.<String>empty() : request.timeSlots().stream(),
+                        java.util.stream.Stream.ofNullable(request.timeSlot()))
+                .filter(s -> s != null && !s.isBlank()).map(String::trim).distinct().toList();
+        if (request == null || request.venueId() == null || request.tournamentId() == null || request.playDate() == null || wanted.isEmpty()) {
             throw new IllegalArgumentException("Vui lòng chọn giải, sân, ngày và khung giờ.");
         }
         Tournament tournament = tournaments.findById(request.tournamentId())
@@ -145,28 +150,36 @@ public class VenueOpsService {
                 .filter(v -> v.isActive() && v.getStatus() == VenueStatus.APPROVED)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy sân đang hoạt động."));
         if (request.playDate().isBefore(LocalDate.now())) throw new IllegalArgumentException("Ngày thi đấu đã qua.");
-        String slot = request.timeSlot().trim();
-        if (slotsOf(venue).stream().noneMatch(s -> s.equalsIgnoreCase(slot))) {
-            throw new IllegalArgumentException("Khung giờ không thuộc lịch hoạt động của sân.");
+        List<VenueRentalRequest> pending = rentals.findByOrganizerIdOrderByCreatedAtDesc(organizer.getId()).stream()
+                .filter(r -> r.getStatus() == Status.PENDING && r.getVenueId().equals(venue.getId()) && r.getPlayDate().equals(request.playDate()))
+                .toList();
+        // Check every slot first, so a request either goes through whole or not at all.
+        for (String slot : wanted) {
+            if (slotsOf(venue).stream().noneMatch(s -> s.equalsIgnoreCase(slot))) {
+                throw new IllegalArgumentException("Khung giờ " + slot + " không thuộc lịch hoạt động của sân.");
+            }
+            ensureFree(venue, request.playDate(), slot);
+            if (pending.stream().anyMatch(r -> r.getTimeSlot().equalsIgnoreCase(slot))) {
+                throw new IllegalStateException("Bạn đã gửi yêu cầu cho khung " + slot + ", hãy chờ chủ sân trả lời.");
+            }
         }
-        ensureFree(venue, request.playDate(), slot);
-        boolean duplicate = rentals.findByOrganizerIdOrderByCreatedAtDesc(organizer.getId()).stream()
-                .anyMatch(r -> r.getStatus() == Status.PENDING && r.getVenueId().equals(venue.getId())
-                        && r.getPlayDate().equals(request.playDate()) && r.getTimeSlot().equalsIgnoreCase(slot));
-        if (duplicate) throw new IllegalStateException("Bạn đã gửi yêu cầu cho khung giờ này, hãy chờ chủ sân trả lời.");
 
-        VenueRentalRequest r = new VenueRentalRequest();
-        r.setVenueId(venue.getId());
-        r.setTournamentId(tournament.getId());
-        r.setOrganizerId(organizer.getId());
-        r.setPlayDate(request.playDate());
-        r.setTimeSlot(slot);
-        r.setMatchLabel(trim(request.matchLabel(), 150, null));
-        r.setNote(trim(request.note(), 500, null));
-        VenueRentalRequest saved = rentals.save(r);
+        List<RentalView> saved = new java.util.ArrayList<>();
+        for (String slot : wanted) {
+            VenueRentalRequest r = new VenueRentalRequest();
+            r.setVenueId(venue.getId());
+            r.setTournamentId(tournament.getId());
+            r.setOrganizerId(organizer.getId());
+            r.setPlayDate(request.playDate());
+            r.setTimeSlot(slot);
+            r.setMatchLabel(trim(request.matchLabel(), 150, null));
+            r.setNote(trim(request.note(), 500, null));
+            saved.add(rentalView(rentals.save(r)));
+        }
+        String what = wanted.size() == 1 ? wanted.get(0) : wanted.size() + " khung giờ (" + String.join(", ", wanted) + ")";
         notifications.notifyUser(venue.getOwnerId(), "Yêu cầu thuê sân cho giải đấu",
-                tournament.getName() + " muốn thuê " + venue.getName() + " ngày " + request.playDate() + " " + slot + ".", "RENTAL");
-        return rentalView(saved);
+                tournament.getName() + " muốn thuê " + venue.getName() + " ngày " + request.playDate() + " " + what + ".", "RENTAL");
+        return saved;
     }
 
     public List<RentalView> organizerRentals(String email) {

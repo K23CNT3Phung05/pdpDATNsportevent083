@@ -494,7 +494,7 @@ public class BookingService {
             if (userId == null) {
                 message = "Đăng nhập để dùng mã giảm giá.";
             } else {
-                LoyaltyService.VoucherCheck check = loyaltyService.check(userId, voucherCode, q.courtPrice());
+                LoyaltyService.VoucherCheck check = loyaltyService.check(userId, voucherCode, q.courtPrice(), venue);
                 discount = check.discount();
                 message = check.message();
                 applied = check.ok();
@@ -565,7 +565,7 @@ public class BookingService {
         UserVoucher voucher = null;
         double discount = 0;
         if (request.voucherCode() != null && !request.voucherCode().isBlank()) {
-            LoyaltyService.VoucherCheck check = loyaltyService.check(user.getId(), request.voucherCode(), courtBeforeVoucher);
+            LoyaltyService.VoucherCheck check = loyaltyService.check(user.getId(), request.voucherCode(), courtBeforeVoucher, venue);
             if (!check.ok()) throw new IllegalArgumentException(check.message());
             voucher = check.voucher();
             discount = check.discount();
@@ -721,6 +721,16 @@ public class BookingService {
     /** A slot the owner sells to a customer who phoned or came to the counter. */
     public record WalkInRequest(Long venueId, LocalDate bookingDate, String timeSlot, Integer courtNo,
                                 String customerName, String customerPhone, String note, Boolean paid) { }
+
+    /** Several slots of one day for the same walk-in customer: all are booked, or none if one is taken. */
+    @Transactional
+    public List<BookingResponse> createWalkIns(String ownerEmail, WalkInRequest request, List<String> timeSlots) {
+        List<String> wanted = timeSlots == null ? List.of() : timeSlots.stream()
+                .filter(s -> s != null && !s.isBlank()).map(String::trim).distinct().toList();
+        if (wanted.isEmpty()) throw new IllegalArgumentException("Vui lòng chọn ít nhất một khung giờ.");
+        return wanted.stream().map(slot -> createWalkIn(ownerEmail, new WalkInRequest(request.venueId(), request.bookingDate(), slot,
+                request.courtNo(), request.customerName(), request.customerPhone(), request.note(), request.paid()))).toList();
+    }
 
     /**
      * The owner books a free slot for a customer without an account (phone call, walk-in). The booking goes through the
@@ -926,10 +936,11 @@ public class BookingService {
             if (!now.isBefore(start)) {
                 throw new IllegalStateException("Lịch đã đến giờ chơi nên không thể tự hủy.");
             }
+            // Cancelling close to the start leaves the court empty and unsellable, so the customer must call the venue.
             java.time.LocalDateTime until = BookingResponse.cancellableUntil(booking);
-            if (booking.getStatus() == BookingStatus.CONFIRMED && (until == null || now.isAfter(until))) {
-                throw new IllegalStateException("Lịch chỉ được tự hủy trước giờ chơi " + cancelBeforeHours + " tiếng (hoặc trong "
-                        + BookingResponse.GRACE_MINUTES + " phút sau khi đặt). Vui lòng liên hệ chủ sân.");
+            if (until == null || now.isAfter(until)) {
+                throw new IllegalStateException("Đã quá hạn tự hủy: lịch chỉ được hủy trước giờ chơi " + cancelBeforeHours + " tiếng (đặt nhầm thì hủy trong "
+                        + BookingResponse.GRACE_MINUTES + " phút sau khi đặt, chậm nhất 1 tiếng trước giờ chơi). Vui lòng liên hệ chủ sân.");
             }
         }
 

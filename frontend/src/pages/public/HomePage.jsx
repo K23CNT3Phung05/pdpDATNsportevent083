@@ -7,11 +7,11 @@ import {
 import { Reveal, Skeleton, formatVnd } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { http } from '../../services/http';
+import { today } from '../../utils/date';
 import { sportImage, venueImage, venueImageFallback } from '../../utils/sportImages';
 import { VenueMapButton, formatKm, hasCoords, km, useAutoLocation, useMyLocation } from '../../components/maps';
 
 const asList = (v) => (Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : []);
-const todayIso = () => new Date().toLocaleDateString('en-CA');
 const FALLBACK = sportImage('');
 const STEPS = [
   [Search, 'Chọn sân & khung giờ', 'Lọc theo môn, khu vực; bảng giá hiển thị rõ giờ vàng giảm giá và cuối tuần.'],
@@ -84,7 +84,7 @@ function NearbyVenues({ venues }) {
 
 /** Landing page: search, popular sports, best prices today, open tournaments, rewards and news. */
 export default function HomePage() {
-  const { isAuthenticated, user, role } = useAuth();
+  const { isAuthenticated, user, role, viewOnly } = useAuth();
   const [sports, setSports] = useState([]);
   const [venues, setVenues] = useState(null);
   const [deals, setDeals] = useState({});
@@ -99,7 +99,7 @@ export default function HomePage() {
       const list = asList(d).filter((v) => Number(v.pricePerHour) > 0);
       setVenues(list);
       const top = list.slice(0, 6);
-      const priced = await Promise.all(top.map((v) => http.get(`/pricing/venues/${v.id}?date=${todayIso()}`, { auth: false }).then((p) => [v.id, p?.data ?? p]).catch(() => [v.id, null])));
+      const priced = await Promise.all(top.map((v) => http.get(`/pricing/venues/${v.id}?date=${today()}`, { auth: false }).then((p) => [v.id, p?.data ?? p]).catch(() => [v.id, null])));
       setDeals(Object.fromEntries(priced));
     }).catch(() => setVenues([]));
     http.get('/tournaments', { auth: false }).then((d) => setTours(asList(d))).catch(() => setTours([]));
@@ -107,7 +107,7 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated) { setNext(null); setLoyalty(null); return; }
+    if (!isAuthenticated || viewOnly) { setNext(null); setLoyalty(null); return; }
     http.get('/bookings/my-bookings').then((d) => {
       const now = new Date();
       const up = asList(d)
@@ -116,7 +116,7 @@ export default function HomePage() {
       setNext(up[0] || null);
     }).catch(() => {});
     http.get('/loyalty/me').then((d) => setLoyalty(d?.data ?? d)).catch(() => {});
-  }, [isAuthenticated]);
+  }, [isAuthenticated, viewOnly]);
 
   const openTours = useMemo(() => (tours || []).filter((t) => t.status === 'OPEN').sort((a, b) => String(a.startDate).localeCompare(String(b.startDate))).slice(0, 3), [tours]);
   const venueCountBySport = useMemo(() => (venues || []).reduce((m, v) => ({ ...m, [v.sportName || v.sport]: (m[v.sportName || v.sport] || 0) + 1 }), {}), [venues]);
@@ -242,7 +242,7 @@ export default function HomePage() {
           <h2 className="h2" style={{ color: '#fff', marginTop: 10 }}>Đặt càng nhiều, ưu đãi càng lớn</h2>
           <p style={{ opacity: .88, marginTop: 8, lineHeight: 1.7 }}>Tặng ngay voucher 30.000đ khi đăng ký. Tích 1 điểm cho mỗi 10.000đ, +100 điểm mỗi 5 lần đặt, đổi voucher giảm tới 20%. Hạng Bạc · Vàng · Kim cương nhân điểm tới x2.</p>
           <div className="row" style={{ '--row-gap': '10px', marginTop: 16, flexWrap: 'wrap' }}>
-            <Link to={isAuthenticated ? '/rewards' : '/register'} className="btn btn-lime">{isAuthenticated ? 'Xem điểm của tôi' : 'Đăng ký nhận voucher'} <ArrowRight size={16} /></Link>
+            {!viewOnly && <Link to={isAuthenticated ? '/rewards' : '/register'} className="btn btn-lime">{isAuthenticated ? 'Xem điểm của tôi' : 'Đăng ký nhận voucher'} <ArrowRight size={16} /></Link>}
           </div>
         </div>
         <div style={{ position: 'relative', zIndex: 1, display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>

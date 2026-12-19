@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  BadgeCheck, Building2, CalendarDays, ClipboardList, Coffee, LayoutDashboard, LineChart, Lock, LogOut, Menu, MessageSquareText, Package, ScanLine, Store, Trophy, UserPlus, UserRound, X, XCircle,
+  BadgeCheck, Building2, ClipboardList, Coffee, Home, LayoutDashboard, LineChart, Lock, LogOut, Menu, MessageSquareText, Package, ScanLine, Store, Trophy, UserPlus, UserRound, X, XCircle,
 } from 'lucide-react';
 import { Alert, Button, Field, Modal, PageLoader, useToast } from '../../components/ui';
 import NotificationBell from '../../components/NotificationBell';
@@ -16,10 +16,10 @@ import {
   AMENITIES, BookingActions, BookingDetail, CANCEL_POLICIES, COURT_TYPES, PRODUCT_CATS, REJECT_REASONS, SURFACES, asList, dayLabel, freshProduct, freshVenue, isFresh, slotRange, today,
 } from './ownerShared';
 import '../../styles/admin.css';
+import ChatWidget from '../../components/ChatWidget';
 
 const NAV = [
   { to: '/owner/dashboard', label: 'Tổng quan', icon: LayoutDashboard },
-  { to: '/owner/schedule', label: 'Lịch sân', icon: CalendarDays },
   { to: '/owner/check-in', label: 'Check-in khách', icon: ScanLine, badge: 'arrivals' },
   { to: '/owner/bookings', label: 'Lịch đặt', icon: ClipboardList, badge: 'pending' },
   { to: '/owner/rentals', label: 'Thuê sân tổ chức giải', icon: Trophy, badge: 'pendingRentals' },
@@ -31,7 +31,7 @@ const NAV = [
   { to: '/owner/profile', label: 'Hồ sơ kinh doanh', icon: BadgeCheck },
 ];
 const TITLES = {
-  dashboard: 'Tổng quan', schedule: 'Lịch sân', 'check-in': 'Check-in khách', bookings: 'Lịch đặt', rentals: 'Thuê sân tổ chức giải', venues: 'Sân của tôi', revenue: 'Doanh thu',
+  dashboard: 'Tổng quan', 'check-in': 'Check-in khách', bookings: 'Lịch đặt', rentals: 'Thuê sân tổ chức giải', venues: 'Sân của tôi', revenue: 'Doanh thu',
   products: 'Quầy hàng', orders: 'Đơn quầy', feedback: 'Đánh giá & phản ánh', profile: 'Hồ sơ kinh doanh',
 };
 const BLOCK_REASONS = ['Bảo trì sân', 'Sửa hệ thống đèn', 'Sân tổ chức sự kiện riêng', 'Nghỉ lễ', 'Thời tiết xấu'];
@@ -131,7 +131,7 @@ export default function OwnerLayout() {
     block: (venue, date, timeSlot = 'ALL', courtNo = '') => { setFormError(''); setBlockForm({ venue, date, timeSlot, courtNo: courtNo ? String(courtNo) : '', reason: '' }); },
     walkIn: (venue, date, timeSlot, courtNo = '') => {
       setFormError('');
-      setWalkInForm({ venue, date, timeSlot, courtNo: courtNo ? String(courtNo) : '', customerName: '', customerPhone: '', note: '', paid: false });
+      setWalkInForm({ venue, date, timeSlots: [timeSlot], courtNo: courtNo ? String(courtNo) : '', customerName: '', customerPhone: '', note: '', paid: false });
     },
     unblock: (b) => {
       if (!window.confirm(`Mở lại ${b.timeSlot === 'ALL' ? 'cả ngày' : `khung ${b.timeSlot}`}${b.courtName ? ` (${b.courtName})` : ''} ngày ${dayLabel(b.date)} tại ${b.venueName}?`)) return;
@@ -154,14 +154,19 @@ export default function OwnerLayout() {
   const saveWalkIn = async (e) => {
     e.preventDefault(); setFormError('');
     const f = walkInForm;
+    // Keep the day's order so the bookings read from morning to night.
+    const timeSlots = (f.venue.slots || []).filter((s) => f.timeSlots.includes(s));
+    if (!timeSlots.length) { setFormError('Chọn ít nhất một khung giờ.'); return; }
     setBusy(true);
     try {
-      const res = await http.post('/owner/walk-in-bookings', {
-        venueId: f.venue.id, bookingDate: f.date, timeSlot: f.timeSlot, courtNo: f.courtNo ? Number(f.courtNo) : null,
+      const res = await http.post('/owner/walk-in-bookings/batch', {
+        venueId: f.venue.id, bookingDate: f.date, timeSlots, courtNo: f.courtNo ? Number(f.courtNo) : null,
         customerName: f.customerName.trim(), customerPhone: f.customerPhone.trim(), note: f.note.trim(), paid: f.paid,
       });
-      const b = res?.data ?? res;
-      toast.success(`Đã giữ ${f.timeSlot} cho ${f.customerName.trim()}`, `Mã ${b?.bookingCode || ''} · ${Number(b?.totalPrice || 0).toLocaleString('vi-VN')}đ${f.paid ? ' · đã thu' : ' · thu khi khách đến'}`);
+      const list = asList(res);
+      const total = list.reduce((s, b) => s + Number(b?.totalPrice || 0), 0);
+      toast.success(`Đã giữ ${timeSlots.length > 1 ? `${timeSlots.length} khung` : timeSlots[0]} cho ${f.customerName.trim()}`,
+        `${list.map((b) => b.bookingCode).join(', ')} · ${total.toLocaleString('vi-VN')}đ${f.paid ? ' · đã thu' : ' · thu khi khách đến'}`);
       setWalkInForm(null); await load();
     } catch (err) { setFormError(err.message); } finally { setBusy(false); }
   };
@@ -252,6 +257,7 @@ export default function OwnerLayout() {
           ))}
         </nav>
         <div className="admin-sidebar-bottom">
+          <Link className="admin-back-link" to="/" onClick={() => setMenuOpen(false)}><Home size={17} /> Xem trang chủ</Link>
           <button className="admin-logout" type="button" onClick={signOut}><LogOut size={17} /> Đăng xuất</button>
           <div className="admin-sidebar-caption">{activeVenues.length} sân đang kinh doanh</div>
         </div>
@@ -276,6 +282,7 @@ export default function OwnerLayout() {
             <Outlet context={{ ...data, activeVenues, load, run, busy, actions, venueActions, openBooking: setDetailF, badges }} />
           )}
         </main>
+        <ChatWidget />
       </div>
 
       <Modal open={!!detail} onClose={() => setDetail(null)} title={detail ? `Lịch ${detail.bookingCode || `#${detail.id}`}` : ''}
@@ -348,6 +355,12 @@ export default function OwnerLayout() {
                     {[20, 30, 50, 100].map((p) => <option key={p} value={p}>{p === 100 ? 'Thanh toán trước 100%' : `Cọc ${p}% giá sân`}</option>)}
                   </select>
                 </Field>
+                <Field label="Chương trình ưu đãi SportEvent" hint="Khách được dùng voucher của SportEvent tại sân này. Phần giảm giá do SportEvent chi trả: bạn vẫn nhận đủ giá sân, khoản voucher được SportEvent chuyển bù vào tài khoản ngân hàng của bạn hằng tháng (xem ở trang Doanh thu).">
+                  <label className="row" style={{ '--row-gap': '8px', fontSize: 14, alignItems: 'flex-start' }}>
+                    <input type="checkbox" checked={Boolean(vf.acceptsPlatformVouchers)} onChange={(e) => setVenueForm({ ...venueForm, data: { ...venueForm.data, acceptsPlatformVouchers: e.target.checked } })} style={{ marginTop: 3, accentColor: 'var(--brand-600)', width: 16, height: 16 }} />
+                    <span>Tham gia — nhận khách dùng voucher SportEvent</span>
+                  </label>
+                </Field>
               </div>
             </div>
             <div className="form-grid-2">
@@ -409,9 +422,25 @@ export default function OwnerLayout() {
           <form id="walkin-form" className="stack" style={{ '--stack-gap': '12px' }} onSubmit={saveWalkIn}>
             {formError && <Alert tone="danger">{formError}</Alert>}
             <p className="muted" style={{ fontSize: 14 }}>
-              {walkInForm.venue.name}{walkInForm.courtNo ? ` · ${walkInForm.venue.courts?.[Number(walkInForm.courtNo) - 1] || `Sân ${walkInForm.courtNo}`}` : ''} · {walkInForm.timeSlot} · {dayLabel(walkInForm.date)}.
-              Dành cho khách gọi điện hoặc đến tận quầy. Giá tính theo bảng giá khung giờ của sân, lịch được xác nhận ngay.
+              {walkInForm.venue.name}{walkInForm.courtNo ? ` · ${walkInForm.venue.courts?.[Number(walkInForm.courtNo) - 1] || `Sân ${walkInForm.courtNo}`}` : ''} · {dayLabel(walkInForm.date)}.
+              Dành cho khách gọi điện hoặc đến tận quầy. Giá tính theo bảng giá khung giờ của sân, lịch được xác nhận ngay và khung giờ bị khóa với khách online.
             </p>
+            <Field label="Khung giờ" hint="Khách chơi nhiều giờ thì chọn thêm khung. Khung đã có người sẽ bị báo khi lưu.">
+              <div className="row" style={{ '--row-gap': '6px', flexWrap: 'wrap' }}>
+                {(walkInForm.venue.slots || []).filter((s) => walkInForm.date !== today() || slotRange(s)[1] > nowMin).map((s) => (
+                  <button key={s} type="button" className="chip" aria-pressed={walkInForm.timeSlots.includes(s)}
+                    onClick={() => setWalkInForm((f) => ({ ...f, timeSlots: f.timeSlots.includes(s) ? f.timeSlots.filter((x) => x !== s) : [...f.timeSlots, s] }))}>{s}</button>
+                ))}
+              </div>
+            </Field>
+            {walkInForm.venue.courts?.length > 1 && (
+              <Field label="Sân con">
+                <select className="control" value={walkInForm.courtNo} onChange={(e) => setWalkInForm({ ...walkInForm, courtNo: e.target.value })}>
+                  <option value="">Tự xếp sân còn trống</option>
+                  {walkInForm.venue.courts.map((c, i) => <option key={c} value={i + 1}>{c}</option>)}
+                </select>
+              </Field>
+            )}
             <Field label="Tên khách"><input className="control" required maxLength={120} autoFocus value={walkInForm.customerName} onChange={(e) => setWalkInForm({ ...walkInForm, customerName: e.target.value })} placeholder="VD: Anh Minh" /></Field>
             <Field label="Số điện thoại khách"><input type="tel" className="control" required inputMode="tel" pattern="[+0-9 .]{9,16}" value={walkInForm.customerPhone} onChange={(e) => setWalkInForm({ ...walkInForm, customerPhone: e.target.value })} placeholder="09xx xxx xxx" /></Field>
             <Field label="Ghi chú" hint="Không bắt buộc"><input className="control" maxLength={400} value={walkInForm.note} onChange={(e) => setWalkInForm({ ...walkInForm, note: e.target.value })} placeholder="VD: Đội công ty, cần mượn bóng" /></Field>

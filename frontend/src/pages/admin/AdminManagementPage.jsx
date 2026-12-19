@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Download, Eye, FileText, Newspaper, Package, Pencil, Plus, Search, Trash2, Trophy, Wallet } from 'lucide-react';
+import { CalendarDays, Download, Eye, FileText, Newspaper, Package, Pencil, Plus, Search, Ticket, Trash2, Trophy, Wallet } from 'lucide-react';
+import VoucherSettlements from './VoucherSettlements';
 import { Alert, Button, EmptyState, Field, Modal, Skeleton, formatVnd, useToast } from '../../components/ui';
 import { http } from '../../services/http';
+import { thisMonth, today } from '../../utils/date';
 import ImagePicker from '../../components/ImagePicker';
 import { PAY_STAGE } from '../owner/ownerShared';
 
@@ -13,7 +15,7 @@ const PAY_METHOD = { CASH: 'Tiền mặt tại sân', BANK_TRANSFER: 'Chuyển k
 const ORDER_STATUS = { PENDING: 'Chờ xử lý', READY_FOR_PICKUP: 'Sẵn sàng tại quầy', SHIPPING: 'Đang giao', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy' };
 const DELIVERY_NEXT = { PENDING: ['PENDING', 'SHIPPING', 'CANCELLED'], SHIPPING: ['SHIPPING', 'COMPLETED'] };
 const NEWS_CATEGORY = { TOURNAMENT: 'Giải đấu', TIPS: 'Mẹo luyện tập', COMMUNITY: 'Cộng đồng' };
-const TABS = [['bookings', 'Lịch đặt toàn hệ thống', CalendarDays], ['payments', 'Thanh toán', Wallet], ['sports', 'Môn thể thao', Trophy], ['shop', 'Cửa hàng hệ thống', Package], ['news', 'Tin tức', Newspaper]];
+const TABS = [['bookings', 'Lịch đặt toàn hệ thống', CalendarDays], ['payments', 'Thanh toán', Wallet], ['vouchers', 'Đối soát voucher', Ticket],['sports', 'Môn thể thao', Trophy], ['shop', 'Cửa hàng hệ thống', Package], ['news', 'Tin tức', Newspaper]];
 const EMPTY = {
   sport: { name: '', description: '' },
   product: { name: '', category: 'Cầu lông', brand: '', price: 500000, stockQuantity: 10, description: '', imageUrl: '' },
@@ -71,13 +73,13 @@ export default function AdminManagementPage() {
       <div>
         <span className="eyebrow-tag">Vận hành hệ thống</span>
         <h1 className="h2" style={{ marginTop: 6 }}>Vận hành</h1>
-        <p className="muted" style={{ fontSize: 14 }}>Theo dõi lịch đặt trên toàn nền tảng và quản lý danh mục dùng chung: môn thể thao, cửa hàng giao tận nhà, tin tức. Chủ sân tự xác nhận và thu tiền lịch của sân mình.</p>
+        <p className="muted" style={{ fontSize: 14 }}>Theo dõi lịch đặt trên toàn nền tảng và quản lý danh mục dùng chung: môn thể thao, cửa hàng giao tận nhà, tin tức; đối soát tiền voucher SportEvent với chủ sân. Chủ sân tự xác nhận và thu tiền lịch của sân mình.</p>
       </div>
 
       <div className="segmented" role="tablist" style={{ maxWidth: '100%', overflowX: 'auto', width: 'fit-content' }}>
         {TABS.map(([id, label, Icon]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ whiteSpace: 'nowrap' }}>
-            <Icon size={14} style={{ display: 'inline', verticalAlign: -2 }} /> {label}{data ? ` (${counts[id]})` : ''}
+            <Icon size={14} style={{ display: 'inline', verticalAlign: -2 }} /> {label}{data && counts[id] != null ? ` (${counts[id]})` : ''}
           </button>
         ))}
       </div>
@@ -86,6 +88,7 @@ export default function AdminManagementPage() {
         <>
           {tab === 'bookings' && <BookingsMonitor bookings={data.bookings} />}
           {tab === 'payments' && <PaymentsMonitor bookings={data.bookings} orders={data.orders} />}
+          {tab === 'vouchers' && <VoucherSettlements />}
 
           {tab === 'sports' && (
             <section className="card card-pad stack" style={{ '--stack-gap': '12px' }}>
@@ -189,7 +192,7 @@ export default function AdminManagementPage() {
 /** Read-only monitor: filter, export and inspect any booking. Owners confirm and collect payment themselves. */
 /** Every recorded payment on the platform: court bookings and shop orders, by method and month, with a CSV export. */
 function PaymentsMonitor({ bookings, orders }) {
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(thisMonth());
   const [method, setMethod] = useState('ALL');
   const rows = useMemo(() => [
     ...bookings.filter((b) => b.paymentStatus === 'SUCCESS' && b.status !== 'CANCELLED').map((b) => ({
@@ -211,7 +214,7 @@ function PaymentsMonitor({ bookings, orders }) {
   return (
     <div className="stack" style={{ '--stack-gap': '14px' }}>
       <div className="row" style={{ '--row-gap': '10px', flexWrap: 'wrap' }}>
-        <input type="month" className="control" style={{ width: 170 }} value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Tháng" />
+        <input type="month" className="control" style={{ width: 220 }} value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Tháng" />
         <select className="control" style={{ width: 190 }} value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Phương thức">
           <option value="ALL">Mọi phương thức</option>
           {Object.entries(PAY_METHOD).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -266,7 +269,7 @@ function BookingsMonitor({ bookings }) {
       PAY_METHOD[b.paymentMethod] || b.paymentMethod, PAY_STATUS[b.paymentStatus] || b.paymentStatus, BOOKING_STATUS[b.status]?.[0] || b.status, b.cancelReason]);
     const csv = '﻿' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a'); a.href = url; a.download = `lich-dat-san-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    const a = document.createElement('a'); a.href = url; a.download = `lich-dat-san-${today()}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 

@@ -48,7 +48,7 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
                 Optional<UserToken> tokenOpt = userTokenRepository.findByTokenAndIsRevokedFalse(tokenValue);
                 if (tokenOpt.isPresent()) {
                     UserToken userToken = tokenOpt.get();
-                    if (userToken.getExpiryDate().isAfter(LocalDateTime.now())) {
+                    if (userToken.getExpiresAt().isAfter(LocalDateTime.now())) {
                         Optional<User> userOpt = userRepository.findById(userToken.getUserId());
                         if (userOpt.isPresent() && userOpt.get().getStatus() == UserStatus.ACTIVE) {
                             User user = userOpt.get();

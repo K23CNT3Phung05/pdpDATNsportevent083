@@ -60,7 +60,9 @@ public record BookingResponse(
         /** NONE, AWAITING_TRANSFER, TRANSFER_CLAIMED, DEPOSIT_PAID, PAID, REFUND_DUE, REFUNDED. */
         String paymentStage,
         /** Booked by the owner for a customer who phoned or came to the counter. */
-        boolean walkIn
+        boolean walkIn,
+        /** When SportEvent paid the owner back the voucher discount (null = still owed). */
+        LocalDateTime voucherSettledAt
 ) {
     /** Where the money of a booking stands, in one word the pages can switch on. */
     public static String paymentStage(Booking b) {
@@ -80,20 +82,26 @@ public record BookingResponse(
 
     /** Hours before start a customer can still cancel a confirmed booking (set from configuration). */
     public static volatile int cancelBeforeHours = 3;
-    /** Minutes after booking in which the customer may cancel a mistaken booking whatever the start time. */
+    /** Minutes after booking in which the customer may undo a mistaken booking made inside the cancel window. */
     public static final int GRACE_MINUTES = 15;
+    /** Even that grace ends this long before the start: the court cannot be resold in the last hour. */
+    public static final int MIN_NOTICE_MINUTES = 60;
 
     /**
-     * Last moment the customer can cancel by themselves: a confirmed booking until N hours before start, but always
-     * within {@link #GRACE_MINUTES} after it was made (never after the start). Null when it cannot be cancelled.
+     * Last moment the customer can cancel by themselves: until N hours before start. A booking made inside that window
+     * can still be undone within {@link #GRACE_MINUTES} of being made, but never later than {@link #MIN_NOTICE_MINUTES}
+     * before the start. The same rule holds for a booking still waiting for its deposit. Null when it cannot be cancelled.
      */
     public static LocalDateTime cancellableUntil(Booking b) {
+        if (b.getStatus() != BookingStatus.CONFIRMED && b.getStatus() != BookingStatus.PENDING) return null;
         LocalDateTime start = LocalDateTime.of(b.getBookingDate(), b.getStartTime());
-        if (b.getStatus() == BookingStatus.PENDING) return start;
-        if (b.getStatus() != BookingStatus.CONFIRMED) return null;
         LocalDateTime until = start.minusHours(cancelBeforeHours);
-        if (b.getCreatedAt() != null && b.getCreatedAt().plusMinutes(GRACE_MINUTES).isAfter(until)) until = b.getCreatedAt().plusMinutes(GRACE_MINUTES);
-        return until.isAfter(start) ? start : until;
+        if (b.getCreatedAt() != null && b.getCreatedAt().plusMinutes(GRACE_MINUTES).isAfter(until)) {
+            LocalDateTime grace = b.getCreatedAt().plusMinutes(GRACE_MINUTES);
+            LocalDateTime latest = start.minusMinutes(MIN_NOTICE_MINUTES);
+            until = grace.isAfter(latest) ? latest : grace;
+        }
+        return until;
     }
 
     public static BookingResponse from(Booking booking, String venueName) {
@@ -169,7 +177,8 @@ public record BookingResponse(
                 booking.getRefundAmount(),
                 booking.getRefundedAt(),
                 paymentStage(booking),
-                booking.isWalkInBooking()
+                booking.isWalkInBooking(),
+                booking.getVoucherSettledAt()
         );
     }
 }

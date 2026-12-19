@@ -190,6 +190,10 @@ export default function CustomerDashboardPage() {
     if (!window.confirm(`Xóa đội “${t.name}”?`)) return;
     try { await http.delete(`/teams/${t.id}`); toast.info('Đã xóa đội'); loadAll(); } catch (err) { toast.error('Không xóa được đội', err.message); }
   };
+  const withdraw = async (r) => {
+    if (!window.confirm(`Rút đội ${r.teamName} khỏi ${r.tournamentName}? Suất của đội sẽ được nhường cho đội khác.`)) return;
+    try { await http.delete(`/tournaments/registrations/${r.id}`); toast.info('Đã rút đăng ký', 'Ban tổ chức đã nhận thông báo.'); loadAll(); } catch (err) { toast.error('Không rút được đăng ký', err.message); }
+  };
 
   const unfavorite = async (id) => {
     try { await http.delete(`/favorites/${id}`); setFavoriteIds((ids) => ids.filter((x) => x !== Number(id))); } catch (err) { toast.error('Không bỏ lưu được', err.message); }
@@ -391,6 +395,9 @@ export default function CustomerDashboardPage() {
                     </div>
                     <span className={`badge ${tone}`}>{label}</span>
                     <Link to={`/tournaments/${r.tournamentId}`} className="btn btn-ghost btn-sm">Xem giải</Link>
+                    {r.status !== 'REJECTED' && !(Number(r.fee) > 0 && r.paymentStatus === 'SUCCESS') && (
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => withdraw(r)}>Rút đăng ký</button>
+                    )}
                   </div>
                 );
               })}

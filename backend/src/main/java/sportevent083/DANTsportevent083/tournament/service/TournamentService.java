@@ -91,6 +91,7 @@ public class TournamentService {
         tournament.setMaxTeams(request.maxTeams());
         tournament.setSport(request.sport() != null && !request.sport().isBlank() ? request.sport().trim() : "Bóng đá");
         tournament.setLocation(request.location() != null && !request.location().isBlank() ? request.location().trim() : "Sân vận động trung tâm");
+        setPin(tournament, request);
         tournament.setFee(request.fee() != null ? request.fee() : 0.0);
         tournament.setCategories(request.categories() != null && !request.categories().isBlank() ? request.categories().trim() : "Hạng mục chung");
         tournament.setRules(request.rules() != null ? request.rules().trim() : null);
@@ -102,6 +103,15 @@ public class TournamentService {
 
         Tournament savedTournament = tournamentRepository.save(tournament);
         return toFullResponse(savedTournament, organizer.getFullName());
+    }
+
+    /** A pin needs both coordinates; one without the other is a broken form, not a location. */
+    private static void setPin(Tournament tournament, TournamentCreateRequest request) {
+        if ((request.latitude() == null) != (request.longitude() == null)) {
+            throw new IllegalArgumentException("Vị trí sân thi đấu cần đủ vĩ độ và kinh độ.");
+        }
+        tournament.setLatitude(request.latitude());
+        tournament.setLongitude(request.longitude());
     }
 
     @Transactional
@@ -126,6 +136,7 @@ public class TournamentService {
         tournament.setMaxTeams(request.maxTeams());
         if (request.sport() != null && !request.sport().isBlank()) tournament.setSport(request.sport().trim());
         if (request.location() != null && !request.location().isBlank()) tournament.setLocation(request.location().trim());
+        if (request.latitude() != null || request.longitude() != null) setPin(tournament, request);
         if (request.fee() != null) tournament.setFee(request.fee());
         if (request.categories() != null && !request.categories().isBlank()) tournament.setCategories(request.categories().trim());
         if (request.rules() != null) tournament.setRules(request.rules().trim());
@@ -249,6 +260,37 @@ public class TournamentService {
         TournamentRegistration saved = registrationRepository.save(reg);
         notificationService.notifyUser(tournament.getOrganizerId(), "Đội mới đăng ký", request.teamName().trim() + " vừa đăng ký tham gia " + tournament.getName() + ".", "TOURNAMENT");
         return TournamentRegistrationResponse.from(saved, tournament.getName());
+    }
+
+    /**
+     * The team's captain withdraws before the list is locked. The registration is removed, so the slot and the team name
+     * free up for others. Once the fee is paid or the team is in the fixtures, only the organizer can sort it out.
+     */
+    @Transactional
+    public void withdrawRegistration(Long regId, String userEmail) {
+        User user = userRepository.findByEmailIgnoreCase(userEmail.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông tin người dùng."));
+        TournamentRegistration reg = registrationRepository.findById(regId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn đăng ký."));
+        if (!reg.getUserId().equals(user.getId())) throw new SecurityException("Bạn chỉ rút được đăng ký của đội mình.");
+        Tournament tournament = tournamentRepository.findById(reg.getTournamentId())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy giải đấu liên quan."));
+        if ("REJECTED".equalsIgnoreCase(reg.getStatus())) throw new IllegalStateException("Đăng ký này đã bị từ chối, không cần rút.");
+        // Withdrawing on the day leaves a hole in the draw nobody can fill: it must be done by the day before.
+        if ((tournament.getStatus() != TournamentStatus.OPEN && tournament.getStatus() != TournamentStatus.APPROVED)
+                || !tournament.getStartDate().isAfter(LocalDate.now())) {
+            throw new IllegalStateException("Chỉ rút đăng ký được trước ngày khai mạc và khi giải chưa chốt danh sách. Vui lòng liên hệ ban tổ chức.");
+        }
+        if (reg.getFee() != null && reg.getFee() > 0 && reg.getPaymentStatus() == PaymentStatus.SUCCESS) {
+            throw new IllegalStateException("Đội đã đóng lệ phí. Vui lòng liên hệ ban tổ chức để rút và hoàn lệ phí.");
+        }
+        String team = reg.getTeamName();
+        boolean scheduled = matchRepository.findByTournamentIdOrderByMatchTimeAsc(tournament.getId()).stream()
+                .anyMatch(m -> team.equalsIgnoreCase(m.getTeam1Name()) || team.equalsIgnoreCase(m.getTeam2Name()));
+        if (scheduled) throw new IllegalStateException("Đội đã có trong lịch thi đấu. Vui lòng liên hệ ban tổ chức.");
+        registrationRepository.delete(reg);
+        notificationService.notifyUser(tournament.getOrganizerId(), "Đội rút đăng ký",
+                team + " (" + reg.getRegCode() + ") đã rút khỏi " + tournament.getName() + ".", "TOURNAMENT");
     }
 
     public List<TournamentRegistrationResponse> getMyRegistrations(String userEmail) {

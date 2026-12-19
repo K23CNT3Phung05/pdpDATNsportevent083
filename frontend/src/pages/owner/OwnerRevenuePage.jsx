@@ -1,26 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { CalendarRange, ChevronLeft, ChevronRight, Clock3, Download, ShoppingBag, TrendingDown, TrendingUp, Users } from 'lucide-react';
+import { CalendarRange, ChevronLeft, ChevronRight, Clock3, Download, ShoppingBag, Ticket, TrendingDown, TrendingUp, Users } from 'lucide-react';
+import { http, unwrap } from '../../services/http';
+import { ColumnChart, WeekHourHeatmap } from '../../components/charts';
 import { Button, formatVnd } from '../../components/ui';
 import { revenueFor, slotRange, today, ymd } from './ownerShared';
 
 const GRAINS = [['day', 'Theo ngày'], ['month', 'Theo tháng'], ['year', 'Theo năm']];
-const WEEKDAYS = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 const dateOf = (y, m, d) => ymd(new Date(y, m, d));
 const nf = (v, digits = 1) => v.toLocaleString('vi-VN', { maximumFractionDigits: digits });
-const compact = (v) => (v >= 1e9 ? `${nf(v / 1e9)} tỷ` : v >= 1e6 ? `${nf(v / 1e6)} tr` : v >= 1e3 ? `${Math.round(v / 1e3)}k` : String(Math.round(v)));
 const csvCell = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
-
-/** Round axis: a 1/2/5 step and a top that is a whole number of steps. */
-function niceScale(v) {
-  if (v <= 0) return { top: 1, ticks: [0, 1] };
-  const raw = v / 4;
-  const p = 10 ** Math.floor(Math.log10(raw));
-  const n = raw / p;
-  const step = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
-  const top = step * Math.ceil(v / step);
-  return { top, ticks: Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step) };
-}
 
 /** Columns of the chart for the chosen grain: days of a month, months of a year, or the last five years. */
 function buildBuckets(grain, y, m) {
@@ -29,7 +18,8 @@ function buildBuckets(grain, y, m) {
     const n = new Date(y, m + 1, 0).getDate();
     return Array.from({ length: n }, (_, i) => {
       const d = dateOf(y, m, i + 1);
-      return { key: d, from: d, to: d, label: String(i + 1), long: new Date(y, m, i + 1).toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }), current: d === now, future: d > now };
+      const dow = new Date(y, m, i + 1).getDay();
+      return { key: d, from: d, to: d, label: String(i + 1), weekend: dow === 0 || dow === 6, long: new Date(y, m, i + 1).toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }), current: d === now, future: d > now };
     });
   }
   if (grain === 'month') {
@@ -44,53 +34,22 @@ function buildBuckets(grain, y, m) {
   });
 }
 
-/** Stacked columns: court revenue at the base, counter sales on top; optional running total. */
-function StackedColumns({ data, cumulative }) {
+const SERIES = [{ label: 'Tiền sân', color: 'var(--chart-1)' }, { label: 'Tiền quầy', color: 'var(--chart-2)' }];
+const AVG_LABEL = { day: 'TB/ngày', month: 'TB/tháng', year: 'TB/năm' };
+
+/** Court revenue at the base, counter sales on top; optional running total. */
+function RevenueColumns({ data, cumulative, grain }) {
   const rows = useMemo(() => {
-    if (!cumulative) return data;
-    // The running total stops at the last day that has happened or already has money in.
+    // The running total stops at the last period that has happened or already has money in.
     const last = data.reduce((idx, d, i) => (!d.future || d.court + d.counter > 0 ? i : idx), -1);
     let c = 0; let k = 0;
-    return data.map((d, i) => { if (i > last) return { ...d, court: 0, counter: 0 }; c += d.court; k += d.counter; return { ...d, court: c, counter: k }; });
+    return data.map((d, i) => {
+      if (cumulative) { if (i <= last) { c += d.court; k += d.counter; } }
+      const values = cumulative ? (i > last ? [0, 0] : [c, k]) : [d.court, d.counter];
+      return { ...d, values, long: cumulative ? `${d.long} · lũy kế` : d.long, count: cumulative ? 0 : d.count };
+    });
   }, [data, cumulative]);
-  const { top, ticks } = niceScale(Math.max(0, ...rows.map((r) => r.court + r.counter)));
-  const every = rows.length > 16 ? Math.ceil(rows.length / 12) : 1;
-  const empty = rows.every((r) => r.court + r.counter === 0);
-
-  return (
-    <div className="sc-chart">
-      <div className="sc-legend" aria-hidden="true"><span><i className="sw-court" />Tiền sân</span><span><i className="sw-counter" />Tiền quầy</span></div>
-      <div className="sc-body">
-        <div className="sc-yaxis" aria-hidden="true">{ticks.map((t) => <span key={t} style={{ bottom: `${(t / top) * 100}%` }}>{compact(t)}</span>)}</div>
-        <div className="sc-plot">
-          {ticks.map((t) => <i key={t} className="sc-grid" style={{ bottom: `${(t / top) * 100}%` }} />)}
-          {empty && <p className="sc-empty">Chưa có khoản thu nào trong kỳ này</p>}
-          <div className="sc-cols">
-            {rows.map((r, i) => {
-              const total = r.court + r.counter;
-              const h = (total / top) * 100;
-              const edge = i < rows.length * 0.15 ? ' tip-left' : i > rows.length * 0.85 ? ' tip-right' : '';
-              return (
-                <div key={r.key} className={`sc-col${r.current ? ' is-current' : ''}${r.future ? ' is-future' : ''}${edge}`} tabIndex={0} aria-label={`${r.long}: ${formatVnd(total)}`}>
-                  <span className="sc-tip" style={{ bottom: `calc(${Math.min(h, 72)}% + 8px)` }}>
-                    <strong>{formatVnd(total)}</strong>
-                    <small>{r.long}{cumulative ? ' · lũy kế' : ''}</small>
-                    <small>Sân {formatVnd(r.court)} · Quầy {formatVnd(r.counter)}</small>
-                    {!cumulative && r.count > 0 && <small>{r.count} lịch đặt</small>}
-                  </span>
-                  <span className="sc-stack" style={{ height: `${h}%` }}>
-                    {r.counter > 0 && <span className="sc-seg is-counter" style={{ flexGrow: r.counter }} />}
-                    {r.court > 0 && <span className="sc-seg is-court" style={{ flexGrow: r.court }} />}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-      <div className="sc-axis">{rows.map((r, i) => <span key={r.key} className={r.current ? 'is-current' : ''}>{i % every === 0 || r.current ? r.label : ''}</span>)}</div>
-    </div>
-  );
+  return <ColumnChart rows={rows} series={SERIES} height={260} average={!cumulative} averageLabel={AVG_LABEL[grain]} note="Doanh thu theo kỳ" />;
 }
 
 function Delta({ now, before, label }) {
@@ -101,22 +60,6 @@ function Delta({ now, before, label }) {
     <small style={{ color: up ? 'var(--brand-700)' : 'var(--danger)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
       {up ? <TrendingUp size={14} /> : <TrendingDown size={14} />}{up ? '+' : ''}{pct}% so với {label}
     </small>
-  );
-}
-
-function MeterList({ rows, empty }) {
-  const max = Math.max(1, ...rows.map((r) => r.value));
-  if (!rows.length) return <p className="muted" style={{ fontSize: 13.5 }}>{empty}</p>;
-  return (
-    <div className="stack" style={{ '--stack-gap': '9px' }}>
-      {rows.map((r) => (
-        <div key={r.key} className="insight-row">
-          <span className="insight-label">{r.label}</span>
-          <span className="meter"><i style={{ width: `${(r.value / max) * 100}%` }} /></span>
-          <span className="insight-value">{r.text}</span>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -131,6 +74,12 @@ export default function OwnerRevenuePage() {
   const [view, setView] = useState('chart');
   const venueId = venue ? Number(venue) : undefined;
   const { y, m } = cursor;
+  const [voucherMonths, setVoucherMonths] = useState([]);
+  useEffect(() => {
+    http.get('/owner/voucher-settlements').then((r) => setVoucherMonths(unwrap(r) || [])).catch(() => setVoucherMonths([]));
+  }, []);
+  const voucherDue = voucherMonths.reduce((s, x) => s + Number(x.dueAmount || 0), 0);
+  const voucherPaid = voucherMonths.reduce((s, x) => s + Number(x.settledAmount || 0), 0);
 
   const step = (dir) => setCursor(({ y: cy, m: cm }) => {
     if (grain !== 'day') return { y: cy + dir, m: cm };
@@ -163,11 +112,14 @@ export default function OwnerRevenuePage() {
     const inPeriod = bookings.filter((b) => (!venueId || b.venueId === venueId) && b.bookingDate >= period.from && b.bookingDate <= period.to);
     const live = inPeriod.filter((b) => b.status !== 'CANCELLED');
     const cancelled = inPeriod.length - live.length;
-    const byHour = new Map(); const byDay = new Array(7).fill(0); const byCustomer = new Map();
+    const byHour = new Map(); const slots = []; const byCustomer = new Map();
     live.forEach((b) => {
       const start = slotRange(b)[0];
-      if (start != null) { const h = Math.floor(start / 60); byHour.set(h, (byHour.get(h) || 0) + 1); }
-      byDay[new Date(`${b.bookingDate}T12:00:00`).getDay()] += 1;
+      if (start != null) {
+        const h = Math.floor(start / 60);
+        byHour.set(h, (byHour.get(h) || 0) + 1);
+        slots.push({ day: new Date(`${b.bookingDate}T12:00:00`).getDay(), hour: h });
+      }
       const key = b.customerPhone || b.customerName || 'Khách lẻ';
       const c = byCustomer.get(key) || { key, name: b.customerName || 'Khách lẻ', phone: b.customerPhone, count: 0, spend: 0 };
       c.count += 1; c.spend += Number(b.totalPrice || 0); byCustomer.set(key, c);
@@ -179,11 +131,10 @@ export default function OwnerRevenuePage() {
         const p = byProduct.get(o.productName) || { key: o.productName, qty: 0, revenue: 0 };
         p.qty += Number(o.quantity || 0); p.revenue += Number(o.totalAmount || 0); byProduct.set(o.productName, p);
       });
-    const order = [1, 2, 3, 4, 5, 6, 0];
     return {
       cancelled, cancelRate: inPeriod.length ? Math.round((cancelled / inPeriod.length) * 100) : 0,
-      hours: [...byHour.entries()].sort((a, b) => a[0] - b[0]).map(([h, n]) => ({ key: h, label: `${String(h).padStart(2, '0')}:00`, value: n, text: `${n} lịch` })),
-      days: order.map((d) => ({ key: d, label: WEEKDAYS[d], value: byDay[d], text: `${byDay[d]} lịch` })).filter((r) => live.length),
+      hours: [...byHour.entries()].map(([h, n]) => ({ label: `${String(h).padStart(2, '0')}:00`, value: n })),
+      slots,
       customers: [...byCustomer.values()].sort((a, b) => b.count - a.count || b.spend - a.spend).slice(0, 5),
       products: [...byProduct.values()].sort((a, b) => b.qty - a.qty).slice(0, 5),
     };
@@ -233,7 +184,7 @@ export default function OwnerRevenuePage() {
       </div>
 
       <div className="stat-grid">
-        <div className="stat-tile tone-ok"><small>Tiền sân đã thu</small><strong>{formatVnd(total.court)}</strong>{total.discount > 0 && <small className="muted">Voucher đã giảm {formatVnd(total.discount)}</small>}</div>
+        <div className="stat-tile tone-ok"><small>Tiền sân đã thu</small><strong>{formatVnd(total.court)}</strong>{total.discount > 0 && <small className="muted">+{formatVnd(total.discount)} voucher SportEvent bù</small>}</div>
         <div className="stat-tile"><small>Tiền quầy đã thu</small><strong>{formatVnd(total.counter)}</strong></div>
         <div className={`stat-tile${total.unpaid ? ' tone-danger' : ''}`}><small>Còn phải thu</small><strong>{formatVnd(total.unpaid)}</strong></div>
         <div className="stat-tile"><small>Lịch · giờ đã bán</small><strong>{total.count} · {nf(total.hours)}h</strong></div>
@@ -259,7 +210,7 @@ export default function OwnerRevenuePage() {
             </div>
           </div>
         </div>
-        {view === 'chart' ? <StackedColumns data={data} cumulative={cumulative} /> : (
+        {view === 'chart' ? <RevenueColumns data={data} cumulative={cumulative} grain={grain} /> : (
           <div className="table-wrap" style={{ maxHeight: 360, overflowY: 'auto' }}>
             <table className="table">
               <thead><tr><th>Kỳ</th><th style={{ textAlign: 'right' }}>Lịch</th><th style={{ textAlign: 'right' }}>Tiền sân</th><th style={{ textAlign: 'right' }}>Tiền quầy</th><th style={{ textAlign: 'right' }}>Tổng đã thu</th><th style={{ textAlign: 'right' }}>Còn phải thu</th></tr></thead>
@@ -281,16 +232,15 @@ export default function OwnerRevenuePage() {
         </p>
       </section>
 
+      <section className="card card-pad stack" style={{ '--stack-gap': '12px' }}>
+        <div>
+          <h2 className="h3"><Clock3 size={17} style={{ display: 'inline', verticalAlign: -3, marginRight: 6 }} />Giờ và ngày khách hay đặt</h2>
+          <p className="muted" style={{ fontSize: 13 }}>Mỗi ô là số lịch bắt đầu vào giờ đó trong {period.name}. Ô đậm là giờ đông: tăng giá; ô nhạt là giờ vắng: giảm giá ở tab “Giá & khung giờ” của từng sân.</p>
+        </div>
+        <WeekHourHeatmap items={insights.slots} />
+      </section>
+
       <div className="admin-dash-grid" style={{ alignItems: 'start' }}>
-        <section className="card card-pad stack" style={{ '--stack-gap': '12px' }}>
-          <h2 className="h3"><Clock3 size={17} style={{ display: 'inline', verticalAlign: -3, marginRight: 6 }} />Giờ khách hay đặt</h2>
-          <p className="muted" style={{ fontSize: 13 }}>Dùng để đặt giá: tăng giá giờ đông, giảm giá giờ vắng ở tab “Giá & khung giờ” của từng sân.</p>
-          <MeterList rows={insights.hours} empty="Chưa có lịch nào trong kỳ." />
-        </section>
-        <section className="card card-pad stack" style={{ '--stack-gap': '12px' }}>
-          <h2 className="h3"><CalendarRange size={17} style={{ display: 'inline', verticalAlign: -3, marginRight: 6 }} />Ngày trong tuần</h2>
-          <MeterList rows={insights.days} empty="Chưa có lịch nào trong kỳ." />
-        </section>
         <section className="card card-pad stack" style={{ '--stack-gap': '10px' }}>
           <h2 className="h3"><Users size={17} style={{ display: 'inline', verticalAlign: -3, marginRight: 6 }} />Khách quen</h2>
           {insights.customers.length === 0 ? <p className="muted" style={{ fontSize: 13.5 }}>Chưa có khách trong kỳ.</p> : insights.customers.map((c, i) => (
@@ -301,16 +251,38 @@ export default function OwnerRevenuePage() {
             </div>
           ))}
         </section>
-        <section className="card card-pad stack" style={{ '--stack-gap': '10px' }}>
-          <div className="row-between"><h2 className="h3"><ShoppingBag size={17} style={{ display: 'inline', verticalAlign: -3, marginRight: 6 }} />Mặt hàng bán chạy</h2><Link to="/owner/orders" className="btn btn-sm btn-ghost">Đơn quầy</Link></div>
-          {insights.products.length === 0 ? <p className="muted" style={{ fontSize: 13.5 }}>Chưa bán được mặt hàng nào trong kỳ.</p> : insights.products.map((p, i) => (
-            <div key={p.key} className="todo-row">
-              <span className="todo-icon">{i + 1}</span>
-              <span style={{ flex: 1, minWidth: 0 }}><b>{p.key}</b><br /><small className="muted">Đã bán {p.qty}</small></span>
-              <strong>{formatVnd(p.revenue)}</strong>
+        <div className="stack" style={{ '--stack-gap': '18px' }}>
+          <section className="card card-pad stack" style={{ '--stack-gap': '10px' }}>
+            <div className="row-between"><h2 className="h3"><ShoppingBag size={17} style={{ display: 'inline', verticalAlign: -3, marginRight: 6 }} />Mặt hàng bán chạy</h2><Link to="/owner/orders" className="btn btn-sm btn-ghost">Đơn quầy</Link></div>
+            {insights.products.length === 0 ? <p className="muted" style={{ fontSize: 13.5 }}>Chưa bán được mặt hàng nào trong kỳ.</p> : insights.products.map((p, i) => (
+              <div key={p.key} className="todo-row">
+                <span className="todo-icon">{i + 1}</span>
+                <span style={{ flex: 1, minWidth: 0 }}><b>{p.key}</b><br /><small className="muted">Đã bán {p.qty}</small></span>
+                <strong>{formatVnd(p.revenue)}</strong>
+              </div>
+            ))}
+          </section>
+          <section className="card card-pad stack" style={{ '--stack-gap': '10px' }}>
+            <div>
+              <h2 className="h3"><Ticket size={17} style={{ display: 'inline', verticalAlign: -3, marginRight: 6 }} />SportEvent bù voucher</h2>
+              <p className="muted" style={{ fontSize: 13 }}>Khách được giảm bằng voucher SportEvent, SportEvent trả lại bạn phần giảm đó. Lịch hoàn tất được đối soát và chuyển khoản vào tài khoản ngân hàng của bạn đầu tháng sau.</p>
             </div>
-          ))}
-        </section>
+            <div className="row" style={{ '--row-gap': '10px' }}>
+              <div className={`stat-tile${voucherDue ? ' tone-warn' : ''}`} style={{ flex: 1 }}><small>Chờ SportEvent chuyển</small><strong>{formatVnd(voucherDue)}</strong></div>
+              <div className="stat-tile tone-ok" style={{ flex: 1 }}><small>Đã nhận</small><strong>{formatVnd(voucherPaid)}</strong></div>
+            </div>
+            {voucherMonths.length === 0 ? <p className="muted" style={{ fontSize: 13.5 }}>Chưa có lịch hoàn tất nào dùng voucher SportEvent.</p> : voucherMonths.slice(0, 4).map((x) => {
+              const [yy, mm] = String(x.month).split('-');
+              return (
+                <div key={x.month} className="todo-row">
+                  <span style={{ flex: 1, minWidth: 0 }}><b>Tháng {Number(mm)}/{yy}</b><br /><small className="muted">{x.bookingCount} lịch dùng voucher · {x.dueAmount ? `còn chờ ${formatVnd(x.dueAmount)}` : `đã nhận${x.settledAt ? ` ${new Date(x.settledAt).toLocaleDateString('vi-VN')}` : ''}`}</small></span>
+                  <span className={`badge ${x.dueAmount ? 'badge-warn' : 'badge-ok'}`}>{x.dueAmount ? 'Chờ đối soát' : 'Đã nhận'}</span>
+                  <strong>{formatVnd(x.amount)}</strong>
+                </div>
+              );
+            })}
+          </section>
+        </div>
       </div>
 
       <section className="card table-wrap">

@@ -49,7 +49,19 @@ public class Venue {
     @Column(name = "deposit_percent")
     private Integer depositPercent = 0;
 
+    /**
+     * The owner takes part in the SportEvent voucher programme: customers may use platform vouchers here and the
+     * platform pays the owner back the discount each month. New venues opt in explicitly; venues created before the
+     * programme existed (null) stay enrolled.
+     */
+    @Column(name = "accepts_platform_vouchers")
+    private Boolean acceptsPlatformVouchers;
+
     public static final int MAX_COURTS = 20;
+
+    public boolean takesPlatformVouchers() {
+        return acceptsPlatformVouchers == null || acceptsPlatformVouchers;
+    }
 
     /** The courts in order; never empty. */
     public java.util.List<String> courtList() {

@@ -61,9 +61,12 @@ public record VenueUpdateRequest(
         String contactPhone,
 
         @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(100)
-        Integer depositPercent
+        Integer depositPercent,
+
+        /** Take part in the SportEvent voucher programme; null keeps the current choice. */
+        Boolean acceptsPlatformVouchers
 ) {
     public VenueUpdateRequest(String name, String address, String description, Double pricePerHour) {
-        this(name, address, description, pricePerHour, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        this(name, address, description, pricePerHour, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

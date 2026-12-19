@@ -7,6 +7,10 @@
 --   (cáp kèo trước rồi đặt sân sau), trao đổi trong khiếu nại. Tổng cộng 30 bảng.
 -- Cập nhật 10/12/2026: món tại quầy mang tới đúng sân con (cột mới của shop_orders), nhật ký lịch đặt
 --   (booking_logs), phiếu kho (stock_movements). Tổng cộng 32 bảng.
+-- Cập nhật 18/12/2026: gộp password_reset_tokens vào user_tokens (cột purpose) và gộp booking_logs,
+--   admin_logs thành activity_logs (cột log_type); thêm khóa ngoại. Tổng cộng 30 bảng.
+-- Cập nhật 19/12/2026: voucher SportEvent do nền tảng chi trả: venues.accepts_platform_vouchers (chủ sân
+--   tự chọn tham gia), bookings.voucher_settled_at (ngày SportEvent đã chuyển tiền bù voucher cho chủ sân).
 -- ============================================================================
 --
 -- CÁCH DÙNG
@@ -22,7 +26,8 @@
 --   * Cấu trúc bảng khớp đúng với entity, nên khi ứng dụng chạy với
 --     spring.jpa.hibernate.ddl-auto=update sẽ không phải sửa thêm gì.
 --   * Các bảng liên kết với nhau qua cột *_id (ghi ở chú thích từng bảng).
---     Script không tạo FOREIGN KEY để giữ đúng cách ứng dụng ghi và xóa dữ liệu.
+--     Cuối script tạo 52 FOREIGN KEY cho các cột này (trừ activity_logs.actor_id) (ON DELETE RESTRICT; riêng
+--     matches.team1_id/team2_id là ON DELETE SET NULL vì trận đấu lưu sẵn tên đội).
 --   * Ứng dụng KHÔNG tự tạo dữ liệu: mọi tài khoản, sân, lịch đặt... đều lấy từ script này.
 --     Sân con (venues.court_names) được chia theo môn ở cuối phần nạp dữ liệu.
 --   * Không có tài khoản ngân hàng mẫu, nên sân mẫu đều "thu tại sân". Chủ sân tự khai báo
@@ -68,7 +73,7 @@ SET @OLD_SQL_MODE = @@SQL_MODE, SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';
 -- ----------------------------------------------------------------------------
 DROP TABLE IF EXISTS `users`;
 DROP TABLE IF EXISTS `user_tokens`;
-DROP TABLE IF EXISTS `password_reset_tokens`;
+DROP TABLE IF EXISTS `password_reset_tokens`;  -- bảng cũ, đã gộp vào user_tokens
 DROP TABLE IF EXISTS `role_requests`;
 DROP TABLE IF EXISTS `sports`;
 DROP TABLE IF EXISTS `venues`;
@@ -90,13 +95,14 @@ DROP TABLE IF EXISTS `shop_orders`;
 DROP TABLE IF EXISTS `user_notifications`;
 DROP TABLE IF EXISTS `complaints`;
 DROP TABLE IF EXISTS `news_articles`;
-DROP TABLE IF EXISTS `admin_logs`;
+DROP TABLE IF EXISTS `activity_logs`;
+DROP TABLE IF EXISTS `admin_logs`;      -- bảng cũ, đã gộp vào activity_logs
 DROP TABLE IF EXISTS `ai_logs`;
 DROP TABLE IF EXISTS `media_images`;
 DROP TABLE IF EXISTS `pickup_games`;
 DROP TABLE IF EXISTS `pickup_members`;
 DROP TABLE IF EXISTS `complaint_messages`;
-DROP TABLE IF EXISTS `booking_logs`;
+DROP TABLE IF EXISTS `booking_logs`;    -- bảng cũ, đã gộp vào activity_logs
 DROP TABLE IF EXISTS `stock_movements`;
 
 -- ============================================================================
@@ -136,36 +142,29 @@ alter table users
 alter table users
    add constraint uk_users_phone unique (phone);
 
--- 2. user_tokens: Phiên đăng nhập. Đăng xuất đặt is_revoked = 1 để vô hiệu token.
+-- 2. user_tokens: Mã cấp cho người dùng, phân loại theo cột purpose:
+--    LOGIN = phiên đăng nhập (token, is_revoked: đăng xuất đặt is_revoked = 1 để vô hiệu token);
+--    PASSWORD_RESET = mã đặt lại mật khẩu (code_hash là bản băm, attempts giới hạn số lần thử, used).
 --    Liên kết: user_id -> users.id
 create table user_tokens (
     id bigint not null auto_increment,
+    purpose varchar(20) not null,
     created_at datetime(6) not null,
-    expiry_date datetime(6) not null,
-    is_revoked bit not null,
-    token varchar(255) not null,
+    expires_at datetime(6) not null,
+    is_revoked bit,
+    token varchar(255),
     user_id bigint not null,
+    code_hash varchar(255),
+    attempts integer,
+    used bit,
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 alter table user_tokens
    add constraint UK_fvl6k04x11pern525noiw5k6v unique (token);
+create index idx_user_tokens_user
+   on user_tokens (user_id);
 
--- 3. password_reset_tokens: Mã đặt lại mật khẩu. Lưu bản băm, có hạn dùng và giới hạn số lần thử.
---    Liên kết: user_id -> users.id
-create table password_reset_tokens (
-    id bigint not null auto_increment,
-    attempts integer not null,
-    code_hash varchar(255) not null,
-    created_at datetime(6) not null,
-    expires_at datetime(6) not null,
-    used bit not null,
-    user_id bigint not null,
-    primary key (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-create index idx_reset_user
-   on password_reset_tokens (user_id);
-
--- 4. role_requests: Yêu cầu trở thành chủ sân hoặc ban tổ chức. Admin duyệt hoặc từ chối kèm ghi chú.
+-- 3. role_requests: Yêu cầu trở thành chủ sân hoặc ban tổ chức. Admin duyệt hoặc từ chối kèm ghi chú.
 --    Liên kết: reviewed_by -> users.id, user_id -> users.id
 create table role_requests (
     id bigint not null auto_increment,
@@ -190,7 +189,7 @@ create index idx_role_request_user
 -- 2. DANH MỤC
 -- ----------------------------------------------------------------------------
 
--- 5. sports: Môn thể thao dùng để lọc sân và giải đấu.
+-- 4. sports: Môn thể thao dùng để lọc sân và giải đấu.
 create table sports (
     id bigint not null auto_increment,
     description TEXT,
@@ -206,12 +205,13 @@ alter table sports
 -- 3. SÂN THỂ THAO
 -- ----------------------------------------------------------------------------
 
--- 6. venues: Sân của chủ sân: giá gốc mỗi giờ, khung giờ nhận đặt, tọa độ GPS, loại sân, mặt sân, tiện ích, chính sách hủy. Hiển thị ngay khi tạo; admin có thể tạm ẩn sân vi phạm.
+-- 5. venues: Sân của chủ sân: giá gốc mỗi giờ, khung giờ nhận đặt, tọa độ GPS, loại sân, mặt sân, tiện ích, chính sách hủy. Hiển thị ngay khi tạo; admin có thể tạm ẩn sân vi phạm.
 --    court_names: các sân con, cách nhau dấu phẩy (mỗi khung giờ bán riêng từng sân con).
 --    contact_phone: số gọi/Zalo của sân. deposit_percent: % cọc giữ chỗ qua VietQR (0 = thu tại sân).
 --    Liên kết: owner_id -> users.id
 create table venues (
     id bigint not null auto_increment,
+    accepts_platform_vouchers boolean,
     active boolean default true not null,
     address varchar(255) not null,
     amenities varchar(500),
@@ -242,7 +242,7 @@ create table venues (
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 7. price_rules: Quy tắc giá theo khung giờ hoặc cuối tuần (percent âm là giảm giá, dương là phụ thu).
+-- 6. price_rules: Quy tắc giá theo khung giờ hoặc cuối tuần (percent âm là giảm giá, dương là phụ thu).
 --    Liên kết: venue_id -> venues.id
 create table price_rules (
     id bigint not null auto_increment,
@@ -257,7 +257,7 @@ create table price_rules (
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 8. venue_blocks: Khung giờ chủ sân tạm khóa để bảo trì (time_slot = ALL là khóa cả ngày; court_no NULL là khóa mọi sân con).
+-- 7. venue_blocks: Khung giờ chủ sân tạm khóa để bảo trì (time_slot = ALL là khóa cả ngày; court_no NULL là khóa mọi sân con).
 --    Liên kết: venue_id -> venues.id
 create table venue_blocks (
     id bigint not null auto_increment,
@@ -272,7 +272,7 @@ create table venue_blocks (
 create index idx_venue_blocks_venue_date
    on venue_blocks (venue_id, block_date);
 
--- 9. venue_favorites: Sân yêu thích của khách.
+-- 8. venue_favorites: Sân yêu thích của khách.
 --    Liên kết: user_id -> users.id, venue_id -> venues.id
 create table venue_favorites (
     id bigint not null auto_increment,
@@ -286,7 +286,7 @@ create index idx_venue_favorites_user
 alter table venue_favorites
    add constraint uk_venue_favorite_user_venue unique (user_id, venue_id);
 
--- 10. venue_reviews: Đánh giá sau khi lịch đặt hoàn tất (mỗi lịch một đánh giá), kèm câu trả lời của chủ sân; admin có thể ẩn đánh giá vi phạm.
+-- 9. venue_reviews: Đánh giá sau khi lịch đặt hoàn tất (mỗi lịch một đánh giá), kèm câu trả lời của chủ sân; admin có thể ẩn đánh giá vi phạm.
 --    Liên kết: booking_id -> bookings.id, user_id -> users.id, venue_id -> venues.id
 create table venue_reviews (
     id bigint not null auto_increment,
@@ -308,7 +308,7 @@ create index idx_venue_reviews_venue_created
 alter table venue_reviews
    add constraint uk_venue_review_booking unique (booking_id);
 
--- 11. venue_rental_requests: Ban tổ chức xin thuê sân cho trận đấu. Khi chủ sân duyệt, hệ thống tạo lịch đặt (booking_id).
+-- 10. venue_rental_requests: Ban tổ chức xin thuê sân cho trận đấu. Khi chủ sân duyệt, hệ thống tạo lịch đặt (booking_id).
 --    Liên kết: booking_id -> bookings.id, organizer_id -> users.id, tournament_id -> tournaments.id, venue_id -> venues.id
 create table venue_rental_requests (
     id bigint not null auto_increment,
@@ -336,7 +336,7 @@ create index idx_rental_organizer
 -- 4. ĐẶT SÂN VÀ THANH TOÁN
 -- ----------------------------------------------------------------------------
 
--- 12. bookings: Lịch đặt sân. Lưu chi tiết giá (giá gốc, % điều chỉnh, voucher), mã chuỗi lịch cố định hằng tuần và lý do hủy.
+-- 11. bookings: Lịch đặt sân. Lưu chi tiết giá (giá gốc, % điều chỉnh, voucher), mã chuỗi lịch cố định hằng tuần và lý do hủy.
 --     court_no: sân con (1, 2, ...; NULL = sân 1). Đặt cọc: deposit_amount cần chuyển, hold_until hạn giữ chỗ,
 --     transfer_claimed_at lúc khách báo đã chuyển, deposit_confirmed_at lúc chủ sân xác nhận, paid_amount số đã nhận.
 --     Hủy sau khi đã trả tiền: refund_amount cần hoàn, refunded_at lúc chủ sân xác nhận đã hoàn.
@@ -378,13 +378,14 @@ create table bookings (
     user_id bigint not null,
     venue_id bigint not null,
     voucher_code varchar(40),
+    voucher_settled_at datetime(6),
     walk_in boolean default false,
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 alter table bookings
    add constraint UK_q97166k18hklq6ls46osbrftx unique (booking_code);
 
--- 13. payments: Giao dịch thanh toán của lịch đặt.
+-- 12. payments: Giao dịch thanh toán của lịch đặt.
 --    Liên kết: booking_id -> bookings.id, user_id -> users.id
 create table payments (
     id bigint not null auto_increment,
@@ -405,7 +406,7 @@ alter table payments
 -- 5. ĐIỂM THƯỞNG VÀ VOUCHER
 -- ----------------------------------------------------------------------------
 
--- 14. point_transactions: Lịch sử điểm thưởng: EARN (hoàn tất lịch), BONUS, REDEEM (đổi voucher), REVERT.
+-- 13. point_transactions: Lịch sử điểm thưởng: EARN (hoàn tất lịch), BONUS, REDEEM (đổi voucher), REVERT.
 --    Liên kết: booking_id -> bookings.id, user_id -> users.id, voucher_id -> user_vouchers.id
 create table point_transactions (
     id bigint not null auto_increment,
@@ -419,7 +420,7 @@ create table point_transactions (
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 15. user_vouchers: Ví voucher của khách (giảm theo số tiền hoặc phần trăm, có hạn dùng).
+-- 14. user_vouchers: Ví voucher của khách (giảm theo số tiền hoặc phần trăm, có hạn dùng).
 --    Liên kết: used_booking_id -> bookings.id, user_id -> users.id
 create table user_vouchers (
     id bigint not null auto_increment,
@@ -446,7 +447,7 @@ alter table user_vouchers
 -- 6. GIẢI ĐẤU
 -- ----------------------------------------------------------------------------
 
--- 16. tournaments: Giải đấu do ban tổ chức tạo, kèm kết quả chung cuộc (vô địch, á quân, hạng ba, vua phá lưới, cầu thủ xuất sắc).
+-- 15. tournaments: Giải đấu do ban tổ chức tạo, kèm kết quả chung cuộc (vô địch, á quân, hạng ba, vua phá lưới, cầu thủ xuất sắc).
 --    Liên kết: organizer_id -> users.id
 create table tournaments (
     id bigint not null auto_increment,
@@ -460,6 +461,8 @@ create table tournaments (
     fee double,
     image_url varchar(500),
     location varchar(255),
+    latitude double,
+    longitude double,
     max_teams integer not null,
     name varchar(150) not null,
     organizer_id bigint not null,
@@ -476,7 +479,7 @@ create table tournaments (
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 17. tournament_registrations: Đội đăng ký dự giải: trạng thái duyệt, lệ phí, danh sách thành viên.
+-- 16. tournament_registrations: Đội đăng ký dự giải: trạng thái duyệt, lệ phí, danh sách thành viên.
 --    Liên kết: tournament_id -> tournaments.id, user_id -> users.id
 create table tournament_registrations (
     id bigint not null auto_increment,
@@ -503,7 +506,7 @@ create table tournament_registrations (
 alter table tournament_registrations
    add constraint UK_21yvd64it2qfbpltmvbyi4tuq unique (reg_code);
 
--- 18. teams: Đội thể thao do khách tạo.
+-- 17. teams: Đội thể thao do khách tạo.
 --    Liên kết: captain_id -> users.id
 create table teams (
     id bigint not null auto_increment,
@@ -518,7 +521,7 @@ create table teams (
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 19. matches: Lịch thi đấu và tỉ số.
+-- 18. matches: Lịch thi đấu và tỉ số.
 --    Liên kết: team1_id -> teams.id, team2_id -> teams.id, tournament_id -> tournaments.id
 create table matches (
     id bigint not null auto_increment,
@@ -540,7 +543,7 @@ create table matches (
 -- 7. CỬA HÀNG VÀ QUẦY TẠI SÂN
 -- ----------------------------------------------------------------------------
 
--- 20. products: Sản phẩm của cửa hàng hệ thống (owner_id rỗng) hoặc hàng bán tại quầy của một sân (owner_id, venue_id).
+-- 19. products: Sản phẩm của cửa hàng hệ thống (owner_id rỗng) hoặc hàng bán tại quầy của một sân (owner_id, venue_id).
 --    Liên kết: owner_id -> users.id, venue_id -> venues.id
 create table products (
     id bigint not null auto_increment,
@@ -560,7 +563,7 @@ create table products (
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 21. shop_orders: Đơn hàng: giao tận nơi, hoặc gọi thêm tại sân kèm lịch đặt (booking_id).
+-- 20. shop_orders: Đơn hàng: giao tận nơi, hoặc gọi thêm tại sân kèm lịch đặt (booking_id).
 --    Liên kết: booking_id -> bookings.id, product_id -> products.id, user_id -> users.id, venue_id -> venues.id
 create table shop_orders (
     id bigint not null auto_increment,
@@ -598,7 +601,7 @@ alter table shop_orders
 -- 8. THÔNG BÁO, KHIẾU NẠI VÀ TIN TỨC
 -- ----------------------------------------------------------------------------
 
--- 22. user_notifications: Thông báo gửi tới từng người dùng.
+-- 21. user_notifications: Thông báo gửi tới từng người dùng.
 --    Liên kết: user_id -> users.id
 create table user_notifications (
     id bigint not null auto_increment,
@@ -611,7 +614,7 @@ create table user_notifications (
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 23. complaints: Khiếu nại về lịch đặt, đơn hàng, sân, giải đấu hoặc đánh giá. responsible_id là chủ sân hoặc ban tổ chức liên quan; admin xử lý.
+-- 22. complaints: Khiếu nại về lịch đặt, đơn hàng, sân, giải đấu hoặc đánh giá. responsible_id là chủ sân hoặc ban tổ chức liên quan; admin xử lý.
 --    Liên kết: reporter_id -> users.id, responsible_id -> users.id
 --    target_id trỏ tới bảng tương ứng với target_type (BOOKING, ORDER, VENUE, TOURNAMENT, REVIEW).
 create table complaints (
@@ -637,7 +640,7 @@ create index idx_complaints_reporter
 alter table complaints
    add constraint UK_4qh8y24fq3k37yqmvuwsgapfl unique (code);
 
--- 24. news_articles: Tin tức thể thao.
+-- 23. news_articles: Tin tức thể thao.
 create table news_articles (
     id bigint not null auto_increment,
     author varchar(100),
@@ -655,18 +658,27 @@ create table news_articles (
 -- 9. NHẬT KÝ
 -- ----------------------------------------------------------------------------
 
--- 25. admin_logs: Nhật ký thao tác của admin (duyệt, ẩn, khóa, xử lý khiếu nại…).
---    Liên kết: admin_id -> users.id
-create table admin_logs (
+-- 24. activity_logs: Nhật ký hệ thống (chỉ thêm, không sửa/xóa), phân loại theo cột log_type:
+--     BOOKING = nhật ký lịch đặt: ai đổi trạng thái, thanh toán, giá cũ/mới, sân con, khung giờ, ghi chú,
+--               check-in, hoàn tiền và lúc nào (booking_id, actor_email, actor_name). Ứng dụng tự ghi.
+--     ADMIN   = thao tác của admin: duyệt, ẩn, khóa, xử lý khiếu nại… (actor_id; 0 = hệ thống).
+--    Liên kết: booking_id -> bookings.id (có thể NULL)
+create table activity_logs (
     id bigint not null auto_increment,
-    action varchar(255) not null,
-    admin_id bigint not null,
+    log_type varchar(20) not null,
+    booking_id bigint,
+    actor_id bigint,
+    actor_email varchar(150),
+    actor_name varchar(120),
+    action varchar(60) not null,
+    detail varchar(500),
     created_at datetime(6) not null,
-    description varchar(500),
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+create index idx_activity_logs_booking
+   on activity_logs (booking_id);
 
--- 26. ai_logs: Lịch sử hỏi đáp với trợ lý AI.
+-- 25. ai_logs: Lịch sử hỏi đáp với trợ lý AI.
 --    Liên kết: user_id -> users.id
 create table ai_logs (
     id bigint not null auto_increment,
@@ -678,7 +690,7 @@ create table ai_logs (
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 27. media_images: Kho ảnh riêng của từng tài khoản (chủ sân, ban tổ chức, admin).
+-- 26. media_images: Kho ảnh riêng của từng tài khoản (chủ sân, ban tổ chức, admin).
 --    Ảnh tải lên được lưu trong thư mục uploads/images, chọn lại khi thêm/sửa sân, mặt hàng, tin tức, giải đấu.
 --    Liên kết: owner_id -> users.id
 create table media_images (
@@ -699,7 +711,7 @@ create index idx_media_images_owner on media_images (owner_id);
 -- 10. GHÉP KÈO
 -- ----------------------------------------------------------------------------
 
--- 28. pickup_games: Kèo tìm người chơi. Có thể "cáp kèo trước" (chọn môn, sân muốn chơi hoặc khu vực, ngày giờ) rồi
+-- 27. pickup_games: Kèo tìm người chơi. Có thể "cáp kèo trước" (chọn môn, sân muốn chơi hoặc khu vực, ngày giờ) rồi
 --    đặt sân và "chốt sân" sau (booking_id), hoặc đăng từ một lịch đã đặt. Lịch sân bị hủy thì kèo quay về "chưa có sân".
 --    Liên kết: booking_id -> bookings.id (có thể NULL), host_id -> users.id, venue_id -> venues.id (có thể NULL)
 create table pickup_games (
@@ -728,7 +740,7 @@ create index idx_pickup_games_date
 create index idx_pickup_games_host
    on pickup_games (host_id);
 
--- 29. pickup_members: Người xin vào kèo; chủ kèo duyệt (ACCEPTED) hoặc từ chối. Số điện thoại chỉ hiện giữa chủ kèo và người đã được nhận.
+-- 28. pickup_members: Người xin vào kèo; chủ kèo duyệt (ACCEPTED) hoặc từ chối. Số điện thoại chỉ hiện giữa chủ kèo và người đã được nhận.
 --    Liên kết: game_id -> pickup_games.id, user_id -> users.id
 create table pickup_members (
     id bigint not null auto_increment,
@@ -746,7 +758,7 @@ create index idx_pickup_members_game
 create index idx_pickup_members_user
    on pickup_members (user_id);
 
--- 30. complaint_messages: Trao đổi trong một khiếu nại giữa người khiếu nại (REPORTER), đối tác liên quan (PARTNER)
+-- 29. complaint_messages: Trao đổi trong một khiếu nại giữa người khiếu nại (REPORTER), đối tác liên quan (PARTNER)
 --     và quản trị viên (ADMIN). Khiếu nại đã đóng chỉ quản trị viên nhắn tiếp được.
 --    Liên kết: complaint_id -> complaints.id, author_id -> users.id
 create table complaint_messages (
@@ -761,23 +773,7 @@ create table complaint_messages (
 create index idx_complaint_messages_complaint
    on complaint_messages (complaint_id);
 
--- 31. booking_logs: Nhật ký lịch đặt (chỉ thêm, không sửa/xóa): ai đổi trạng thái, thanh toán, giá cũ/mới,
---     sân con, khung giờ, ghi chú, check-in, hoàn tiền và lúc nào. Ứng dụng tự ghi khi lịch thay đổi.
---    Liên kết: booking_id -> bookings.id
-create table booking_logs (
-    id bigint not null auto_increment,
-    booking_id bigint not null,
-    actor_email varchar(150),
-    actor_name varchar(120),
-    action varchar(60) not null,
-    detail varchar(400),
-    created_at datetime(6) not null,
-    primary key (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-create index idx_booking_logs_booking
-   on booking_logs (booking_id);
-
--- 32. stock_movements: Phiếu kho của món bán tại quầy: IN (nhập), OUT (xuất), ADJUST (kiểm kê),
+-- 30. stock_movements: Phiếu kho của món bán tại quầy: IN (nhập), OUT (xuất), ADJUST (kiểm kê),
 --     SALE (bán qua đơn), RETURN (hoàn kho khi hủy đơn). quantity có dấu, balance_after là tồn sau phiếu.
 --    Liên kết: product_id -> products.id, owner_id -> users.id
 create table stock_movements (
@@ -801,7 +797,7 @@ create index idx_stock_movements_product
 
 START TRANSACTION;
 
--- admin_logs: 0 dòng
+-- activity_logs: 0 dòng
 
 -- ai_logs: 0 dòng
 
@@ -1049,7 +1045,6 @@ INSERT INTO `news_articles` (`id`,`author`,`category`,`content`,`created_at`,`im
 (3,'Cộng đồng SportEvent','COMMUNITY','Với luật chơi dễ tiếp cận và chi phí sân bãi hợp lý, Pickleball trở thành lựa chọn hàng đầu của các CLB doanh nghiệp và gia đình vào dịp cuối tuần.','2026-12-06 16:45:55.096168','https://images.unsplash.com/photo-1554068865-24cecd4e34b8?auto=format&fit=crop&w=900&q=80','2026-11-30','Bộ môn kết hợp giữa tennis, cầu lông và bóng bàn thu hút hàng ngàn người chơi mới mỗi tháng.','Xu Hướng Pickleball Đang Bùng Nổ Tại Các Đô Thị Việt Nam'),
 (4,'Đội ngũ Kỹ thuật','COMMUNITY','Chỉ cần nhấn nút Định vị GPS trên trang chủ SportEvent, hệ thống tự động xác định tỉnh/thành, tính khoảng cách tới từng cơ sở và hiển thị khung giờ còn trống theo ngày.','2026-12-06 16:45:55.096168','https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=900&q=80','2026-11-28','Tìm kiếm sân thể thao gần bạn nhất theo tọa độ thực tế và chỉ đường trực tiếp qua Google Maps.','Hướng Dẫn Sử Dụng Định Vị GPS & Đặt Sân Nhanh Trong 30 Giây');
 
--- password_reset_tokens: 0 dòng
 
 -- payments: 210 dòng
 INSERT INTO `payments` (`id`,`amount`,`booking_id`,`created_at`,`payment_method`,`status`,`transaction_code`,`updated_at`,`user_id`) VALUES
@@ -1636,6 +1631,8 @@ UPDATE `venues` SET `court_names` = CASE `sport_key`
     WHEN 'billiards'  THEN ELT(`id` % 3 + 1, 'Bàn 1,Bàn 2,Bàn 3,Bàn 4,Bàn 5,Bàn 6', 'Bàn 1,Bàn 2,Bàn 3,Bàn 4,Bàn 5,Bàn 6,Bàn 7', 'Bàn 1,Bàn 2,Bàn 3,Bàn 4,Bàn 5,Bàn 6,Bàn 7,Bàn 8')
     ELSE ELT(`id` % 2 + 1, 'Sân 1', 'Sân 1,Sân 2')
 END WHERE `court_names` IS NULL;
+-- Chương trình ưu đãi SportEvent: các sân mẫu đều tham gia (nhận voucher, SportEvent bù tiền giảm cho chủ sân).
+UPDATE `venues` SET `accepts_platform_vouchers` = TRUE WHERE `accepts_platform_vouchers` IS NULL;
 SET SQL_SAFE_UPDATES = @OLD_SQL_SAFE_UPDATES;
 
 COMMIT;
@@ -1643,6 +1640,107 @@ COMMIT;
 -- Hồ sơ đối tác không còn dùng mã số thuế (chỉ cần tên cơ sở + địa chỉ): bỏ cột cũ sau khi nạp dữ liệu.
 ALTER TABLE `users` DROP COLUMN `tax_code`;
 ALTER TABLE `role_requests` DROP COLUMN `tax_code`;
+
+
+-- ============================================================
+-- DỮ LIỆU BỔ SUNG (tạo qua API của chính ứng dụng, đúng nghiệp vụ trong code):
+-- 2 khách hàng mẫu (mật khẩu Customer@123) kèm voucher chào mừng, sân yêu thích,
+-- phiếu nhập kho, đội bóng, kèo ghép từ lịch đặt #219 và người xin vào kèo,
+-- trao đổi khiếu nại KN100001, nhật ký quản trị và thông báo phát sinh.
+-- ============================================================
+REPLACE INTO `users` (`id`, `bank_account_name`, `bank_account_no`, `bank_bin`, `business_address`, `business_name`, `created_at`, `email`, `full_name`, `google_id`, `owner_verification_note`, `owner_verification_status`, `password_hash`, `phone`, `role`, `status`, `updated_at`) VALUES (12,NULL,NULL,NULL,NULL,NULL,'2026-12-18 16:36:02.832839','minh.duc@sportevent.vn','Nguyễn Minh Đức',NULL,NULL,'NOT_SUBMITTED','$2a$10$JxhzzEJY7DbvNZtl.q3En.7d1Z.7a2UsQ//8f6XW2KU1fCgX5bdu2','0914000014','CUSTOMER','ACTIVE','2026-12-18 16:36:02.832839');
+REPLACE INTO `users` (`id`, `bank_account_name`, `bank_account_no`, `bank_bin`, `business_address`, `business_name`, `created_at`, `email`, `full_name`, `google_id`, `owner_verification_note`, `owner_verification_status`, `password_hash`, `phone`, `role`, `status`, `updated_at`) VALUES (13,NULL,NULL,NULL,NULL,NULL,'2026-12-18 16:36:03.048313','thu.trang@sportevent.vn','Trần Thu Trang',NULL,NULL,'NOT_SUBMITTED','$2a$10$qaQloN/va2znZT9YYJilQOfnmuwqe81pIhnpSoqsNGlISIwZAqwoW','0915000015','CUSTOMER','ACTIVE','2026-12-18 16:36:03.048313');
+REPLACE INTO `user_vouchers` (`id`, `code`, `created_at`, `discount_type`, `discount_value`, `expires_at`, `max_discount`, `min_spend`, `points_spent`, `source`, `status`, `title`, `used_at`, `used_booking_id`, `user_id`) VALUES (2,'HELLO-7RKGZJ','2026-12-18 16:36:02.843536','AMOUNT',30000,'2027-01-17 16:36:02.843536',NULL,150000,0,'WELCOME','AVAILABLE','Quà chào mừng thành viên mới',NULL,NULL,12);
+REPLACE INTO `user_vouchers` (`id`, `code`, `created_at`, `discount_type`, `discount_value`, `expires_at`, `max_discount`, `min_spend`, `points_spent`, `source`, `status`, `title`, `used_at`, `used_booking_id`, `user_id`) VALUES (3,'HELLO-PYFV97','2026-12-18 16:36:03.058267','AMOUNT',30000,'2027-01-17 16:36:03.058267',NULL,150000,0,'WELCOME','AVAILABLE','Quà chào mừng thành viên mới',NULL,NULL,13);
+REPLACE INTO `bookings` (`id`, `base_price`, `booking_code`, `booking_date`, `cancel_reason`, `checked_in_at`, `court_no`, `created_at`, `customer_email`, `customer_name`, `customer_phone`, `deposit_amount`, `deposit_confirmed_at`, `discount_amount`, `end_time`, `hold_until`, `note`, `paid_amount`, `payment_method`, `payment_status`, `points_earned`, `price_adjust_percent`, `price_rules_note`, `refund_amount`, `refunded_at`, `reminder_sent`, `series_code`, `start_time`, `status`, `time_slot`, `total_price`, `transfer_claimed_at`, `updated_at`, `user_id`, `venue_id`, `voucher_code`, `walk_in`) VALUES (219,660000,'SE-D65DC5BC','2026-12-18',NULL,NULL,1,'2026-12-17 21:02:40.265562','customer@sportevent.vn','Phạm Đình Phùng','0904000004',0,NULL,0,'20:00:00.000000',NULL,'',0,'CASH','PENDING',0,10,'Cao điểm buổi tối +10%',NULL,NULL,1,NULL,'18:30:00.000000','CONFIRMED','18:30 - 20:00',726000,NULL,'2026-12-18 16:34:50.128754',4,36,NULL,0);
+REPLACE INTO `payments` (`id`, `amount`, `booking_id`, `created_at`, `payment_method`, `status`, `transaction_code`, `updated_at`, `user_id`) VALUES (211,726000,219,'2026-12-17 21:02:40.290595','CASH','PENDING','TXN-B57012E6','2026-12-17 21:02:40.290595',4);
+REPLACE INTO `venue_favorites` (`id`, `created_at`, `user_id`, `venue_id`) VALUES (1,'2026-12-18 16:35:39.723904',4,6);
+REPLACE INTO `venue_favorites` (`id`, `created_at`, `user_id`, `venue_id`) VALUES (2,'2026-12-18 16:35:39.770462',4,7);
+REPLACE INTO `venue_favorites` (`id`, `created_at`, `user_id`, `venue_id`) VALUES (3,'2026-12-18 16:35:39.798313',4,8);
+REPLACE INTO `stock_movements` (`id`, `product_id`, `owner_id`, `type`, `quantity`, `balance_after`, `note`, `actor_name`, `created_at`) VALUES (1,7,2,'IN',48,86,'Nhập hàng đầu tuần','Nguyễn Văn Chủ Sân','2026-12-18 16:35:39.840645');
+REPLACE INTO `stock_movements` (`id`, `product_id`, `owner_id`, `type`, `quantity`, `balance_after`, `note`, `actor_name`, `created_at`) VALUES (2,8,2,'IN',24,48,'Nhập hàng đầu tuần','Nguyễn Văn Chủ Sân','2026-12-18 16:35:39.873485');
+REPLACE INTO `stock_movements` (`id`, `product_id`, `owner_id`, `type`, `quantity`, `balance_after`, `note`, `actor_name`, `created_at`) VALUES (3,9,2,'IN',20,36,'Nhập hàng đầu tuần','Nguyễn Văn Chủ Sân','2026-12-18 16:35:39.898375');
+REPLACE INTO `pickup_games` (`id`, `area`, `booking_id`, `created_at`, `end_time`, `host_id`, `level`, `needed_players`, `note`, `play_date`, `price_per_player`, `province_name`, `sport_key`, `sport_name`, `start_time`, `status`, `updated_at`, `venue_id`) VALUES (1,NULL,219,'2026-12-18 16:35:40.002827','20:00:00.000000',4,'Trung bình',4,'Còn thiếu 4 người chơi giao lưu, chia đều tiền sân','2026-12-18',50000,'Hà Nội','football','Bóng đá','18:30:00.000000','OPEN','2026-12-18 16:35:40.002827',36);
+REPLACE INTO `pickup_members` (`id`, `created_at`, `decided_at`, `game_id`, `message`, `players`, `status`, `user_id`) VALUES (1,'2026-12-18 16:36:02.898260','2026-12-18 16:36:03.308527',1,'Cho mình xin 1 suất, mình đá cánh',1,'ACCEPTED',12);
+REPLACE INTO `pickup_members` (`id`, `created_at`, `decided_at`, `game_id`, `message`, `players`, `status`, `user_id`) VALUES (2,'2026-12-18 16:36:03.088473',NULL,1,'Nhóm mình 2 người, trình độ trung bình',2,'PENDING',13);
+REPLACE INTO `complaint_messages` (`id`, `author_id`, `complaint_id`, `content`, `created_at`, `side`) VALUES (1,4,1,'Em gửi thêm thông tin: đèn sân bật trễ khoảng 15 phút so với giờ bắt đầu, em có ảnh chụp tại sân.','2026-12-18 16:35:40.109890','REPORTER');
+REPLACE INTO `complaint_messages` (`id`, `author_id`, `complaint_id`, `content`, `created_at`, `side`) VALUES (2,1,1,'Quản trị viên đã tiếp nhận và đang liên hệ chủ sân để xác minh.','2026-12-18 16:35:40.168385','ADMIN');
+REPLACE INTO `activity_logs` (`id`, `action`, `actor_id`, `created_at`, `detail`, `log_type`) VALUES (1,'COMPLAINT_IN_PROGRESS',1,'2026-12-18 16:35:40.230597','KN100001 · SE-OWN0004 · Shuttle House Tân Bình · Đang xác minh với chủ sân','ADMIN');
+REPLACE INTO `teams` (`id`, `captain_id`, `captain_name`, `created_at`, `description`, `member_count`, `name`, `phone`, `sport`) VALUES (2,4,'Phạm Đình Phùng','2026-12-18 16:35:39.948485','Đội bóng đá phong trào của sinh viên K23',10,'FC Nguyễn Trãi','0904000004','Bóng đá');
+REPLACE INTO `products` (`id`, `active`, `brand`, `category`, `created_at`, `description`, `fulfillment_type`, `image_url`, `name`, `owner_id`, `price`, `stock_quantity`, `updated_at`, `venue_id`) VALUES (7,1,'Quầy sân','Nước uống','2026-12-06 16:45:55.081249','Nước suối 500ml, ướp lạnh.','ON_SITE','https://images.unsplash.com/photo-1548839140-29a749e1cf4d?auto=format&fit=crop&w=700&q=80','Nước suối tại sân',2,10000,86,'2026-12-18 16:35:39.832094',6);
+REPLACE INTO `products` (`id`, `active`, `brand`, `category`, `created_at`, `description`, `fulfillment_type`, `image_url`, `name`, `owner_id`, `price`, `stock_quantity`, `updated_at`, `venue_id`) VALUES (8,1,'Quầy sân','Nước uống','2026-12-06 16:45:55.081249','Bù nước nhanh sau buổi tập.','ON_SITE','https://images.unsplash.com/photo-1622483767028-3f66f32aef97?auto=format&fit=crop&w=700&q=80','Nước điện giải',2,18000,48,'2026-12-18 16:35:39.869491',6);
+REPLACE INTO `products` (`id`, `active`, `brand`, `category`, `created_at`, `description`, `fulfillment_type`, `image_url`, `name`, `owner_id`, `price`, `stock_quantity`, `updated_at`, `venue_id`) VALUES (9,1,'Quầy sân','Đồ ăn','2026-12-06 16:45:55.081249','Bữa nhẹ tiện lợi trước hoặc sau trận.','ON_SITE','https://images.unsplash.com/photo-1528735602780-2552fd46c7af?auto=format&fit=crop&w=700&q=80','Bánh mì sandwich',2,30000,36,'2026-12-18 16:35:39.898375',6);
+REPLACE INTO `complaints` (`id`, `code`, `content`, `created_at`, `handled_at`, `reporter_id`, `resolution`, `responsible_id`, `status`, `subject`, `target_id`, `target_label`, `target_type`) VALUES (1,'KN100001','Đội tôi đến đúng giờ nhưng sân chưa bật đèn, phải chờ 15 phút mới đá được. Mong được bù giờ hoặc giảm giá.','2026-12-06 16:45:55.880366','2026-12-18 16:35:40.218763',4,'Đang xác minh với chủ sân',2,'IN_PROGRESS','Đèn sân bật trễ 15 phút',5,'SE-OWN0004 · Shuttle House Tân Bình','BOOKING');
+REPLACE INTO `user_notifications` (`id`, `created_at`, `message`, `is_read`, `title`, `type`, `user_id`) VALUES (16,'2026-12-18 16:34:50.088619','Lịch 18:30 - 20:00 hôm 18/12 tại Sân Giáp Nhất. Nhớ đến sớm 10 phút nhé!',_binary '\0','Sắp đến giờ chơi ⏰','BOOKING',4);
+REPLACE INTO `user_notifications` (`id`, `created_at`, `message`, `is_read`, `title`, `type`, `user_id`) VALUES (17,'2026-12-18 16:35:40.121443','Người khiếu nại: Em gửi thêm thông tin: đèn sân bật trễ khoảng 15 phút so với giờ bắt đầu, em có ảnh chụp tại sân.',_binary '\0','Tin nhắn mới về khiếu nại KN100001','COMPLAINT',1);
+REPLACE INTO `user_notifications` (`id`, `created_at`, `message`, `is_read`, `title`, `type`, `user_id`) VALUES (18,'2026-12-18 16:35:40.125880','Người phản ánh: Em gửi thêm thông tin: đèn sân bật trễ khoảng 15 phút so với giờ bắt đầu, em có ảnh chụp tại sân.',_binary '\0','Tin nhắn mới về khiếu nại KN100001','COMPLAINT',2);
+REPLACE INTO `user_notifications` (`id`, `created_at`, `message`, `is_read`, `title`, `type`, `user_id`) VALUES (19,'2026-12-18 16:35:40.172938','Quản trị viên: Quản trị viên đã tiếp nhận và đang liên hệ chủ sân để xác minh.',_binary '\0','Tin nhắn mới về khiếu nại KN100001','COMPLAINT',4);
+REPLACE INTO `user_notifications` (`id`, `created_at`, `message`, `is_read`, `title`, `type`, `user_id`) VALUES (20,'2026-12-18 16:35:40.178173','Quản trị viên: Quản trị viên đã tiếp nhận và đang liên hệ chủ sân để xác minh.',_binary '\0','Tin nhắn mới về khiếu nại KN100001','COMPLAINT',2);
+REPLACE INTO `user_notifications` (`id`, `created_at`, `message`, `is_read`, `title`, `type`, `user_id`) VALUES (21,'2026-12-18 16:35:40.228489','Đang xác minh với chủ sân',_binary '\0','Khiếu nại KN100001 đang được xử lý','COMPLAINT',4);
+REPLACE INTO `user_notifications` (`id`, `created_at`, `message`, `is_read`, `title`, `type`, `user_id`) VALUES (22,'2026-12-18 16:36:02.850313','Giảm 30.000đ cho lịch đặt sân đầu tiên từ 150.000đ. Mã: HELLO-7RKGZJ (hạn 30 ngày).',_binary '\0','Bạn có voucher chào mừng 🎁','PROMOTION',12);
+REPLACE INTO `user_notifications` (`id`, `created_at`, `message`, `is_read`, `title`, `type`, `user_id`) VALUES (23,'2026-12-18 16:36:02.902824','Nguyễn Minh Đức muốn vào kèo ngày 18/12 lúc 18:30: \"Cho mình xin 1 suất, mình đá cánh\". Duyệt trong mục Ghép kèo.',_binary '\0','Có người xin vào kèo','PICKUP',4);
+REPLACE INTO `user_notifications` (`id`, `created_at`, `message`, `is_read`, `title`, `type`, `user_id`) VALUES (24,'2026-12-18 16:36:03.060939','Giảm 30.000đ cho lịch đặt sân đầu tiên từ 150.000đ. Mã: HELLO-PYFV97 (hạn 30 ngày).',_binary '\0','Bạn có voucher chào mừng 🎁','PROMOTION',13);
+REPLACE INTO `user_notifications` (`id`, `created_at`, `message`, `is_read`, `title`, `type`, `user_id`) VALUES (25,'2026-12-18 16:36:03.088473','Trần Thu Trang (+1 người) muốn vào kèo ngày 18/12 lúc 18:30: \"Nhóm mình 2 người, trình độ trung bình\". Duyệt trong mục Ghép kèo.',_binary '\0','Có người xin vào kèo','PICKUP',4);
+REPLACE INTO `user_notifications` (`id`, `created_at`, `message`, `is_read`, `title`, `type`, `user_id`) VALUES (26,'2026-12-18 16:36:03.313768','Bạn đã vào kèo tại Sân Giáp Nhất 18:30 ngày 18/12. Liên hệ chủ kèo Phạm Đình Phùng — 0904000004.',_binary '\0','Chủ kèo đã nhận bạn 🎉','PICKUP',12);
+
+-- ============================================================
+-- KHÓA NGOẠI (FOREIGN KEY) theo đúng các cột liên kết mà ứng dụng ghi
+-- ON DELETE RESTRICT: không cho xóa bản ghi cha khi còn bản ghi con.
+-- Riêng matches.team1_id/team2_id: ON DELETE SET NULL vì trận đấu đã lưu tên đội.
+-- ============================================================
+-- activity_logs.actor_id không có khóa ngoại: một số thao tác quản trị ghi actor_id = 0 (hệ thống).
+ALTER TABLE `ai_logs` ADD CONSTRAINT `fk_ai_logs_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `activity_logs` ADD CONSTRAINT `fk_activity_logs_booking_id` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `bookings` ADD CONSTRAINT `fk_bookings_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `bookings` ADD CONSTRAINT `fk_bookings_venue_id` FOREIGN KEY (`venue_id`) REFERENCES `venues` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `complaint_messages` ADD CONSTRAINT `fk_complaint_messages_author_id` FOREIGN KEY (`author_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `complaint_messages` ADD CONSTRAINT `fk_complaint_messages_complaint_id` FOREIGN KEY (`complaint_id`) REFERENCES `complaints` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `complaints` ADD CONSTRAINT `fk_complaints_reporter_id` FOREIGN KEY (`reporter_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `complaints` ADD CONSTRAINT `fk_complaints_responsible_id` FOREIGN KEY (`responsible_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `matches` ADD CONSTRAINT `fk_matches_team1_id` FOREIGN KEY (`team1_id`) REFERENCES `teams` (`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE `matches` ADD CONSTRAINT `fk_matches_team2_id` FOREIGN KEY (`team2_id`) REFERENCES `teams` (`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE `matches` ADD CONSTRAINT `fk_matches_tournament_id` FOREIGN KEY (`tournament_id`) REFERENCES `tournaments` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `payments` ADD CONSTRAINT `fk_payments_booking_id` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `payments` ADD CONSTRAINT `fk_payments_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `pickup_games` ADD CONSTRAINT `fk_pickup_games_booking_id` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `pickup_games` ADD CONSTRAINT `fk_pickup_games_host_id` FOREIGN KEY (`host_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `pickup_games` ADD CONSTRAINT `fk_pickup_games_venue_id` FOREIGN KEY (`venue_id`) REFERENCES `venues` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `pickup_members` ADD CONSTRAINT `fk_pickup_members_game_id` FOREIGN KEY (`game_id`) REFERENCES `pickup_games` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `pickup_members` ADD CONSTRAINT `fk_pickup_members_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `point_transactions` ADD CONSTRAINT `fk_point_transactions_booking_id` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `point_transactions` ADD CONSTRAINT `fk_point_transactions_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `point_transactions` ADD CONSTRAINT `fk_point_transactions_voucher_id` FOREIGN KEY (`voucher_id`) REFERENCES `user_vouchers` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `price_rules` ADD CONSTRAINT `fk_price_rules_venue_id` FOREIGN KEY (`venue_id`) REFERENCES `venues` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `products` ADD CONSTRAINT `fk_products_owner_id` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `products` ADD CONSTRAINT `fk_products_venue_id` FOREIGN KEY (`venue_id`) REFERENCES `venues` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `role_requests` ADD CONSTRAINT `fk_role_requests_reviewed_by` FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `role_requests` ADD CONSTRAINT `fk_role_requests_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `shop_orders` ADD CONSTRAINT `fk_shop_orders_booking_id` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `shop_orders` ADD CONSTRAINT `fk_shop_orders_product_id` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `shop_orders` ADD CONSTRAINT `fk_shop_orders_served_booking_id` FOREIGN KEY (`served_booking_id`) REFERENCES `bookings` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `shop_orders` ADD CONSTRAINT `fk_shop_orders_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `shop_orders` ADD CONSTRAINT `fk_shop_orders_venue_id` FOREIGN KEY (`venue_id`) REFERENCES `venues` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `stock_movements` ADD CONSTRAINT `fk_stock_movements_owner_id` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `stock_movements` ADD CONSTRAINT `fk_stock_movements_product_id` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `teams` ADD CONSTRAINT `fk_teams_captain_id` FOREIGN KEY (`captain_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `tournament_registrations` ADD CONSTRAINT `fk_tournament_registrations_tournament_id` FOREIGN KEY (`tournament_id`) REFERENCES `tournaments` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `tournament_registrations` ADD CONSTRAINT `fk_tournament_registrations_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `tournaments` ADD CONSTRAINT `fk_tournaments_organizer_id` FOREIGN KEY (`organizer_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `user_notifications` ADD CONSTRAINT `fk_user_notifications_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `user_tokens` ADD CONSTRAINT `fk_user_tokens_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `user_vouchers` ADD CONSTRAINT `fk_user_vouchers_used_booking_id` FOREIGN KEY (`used_booking_id`) REFERENCES `bookings` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `user_vouchers` ADD CONSTRAINT `fk_user_vouchers_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `venue_blocks` ADD CONSTRAINT `fk_venue_blocks_venue_id` FOREIGN KEY (`venue_id`) REFERENCES `venues` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `venue_favorites` ADD CONSTRAINT `fk_venue_favorites_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `venue_favorites` ADD CONSTRAINT `fk_venue_favorites_venue_id` FOREIGN KEY (`venue_id`) REFERENCES `venues` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `venue_rental_requests` ADD CONSTRAINT `fk_venue_rental_requests_booking_id` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `venue_rental_requests` ADD CONSTRAINT `fk_venue_rental_requests_organizer_id` FOREIGN KEY (`organizer_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `venue_rental_requests` ADD CONSTRAINT `fk_venue_rental_requests_tournament_id` FOREIGN KEY (`tournament_id`) REFERENCES `tournaments` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `venue_rental_requests` ADD CONSTRAINT `fk_venue_rental_requests_venue_id` FOREIGN KEY (`venue_id`) REFERENCES `venues` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `venue_reviews` ADD CONSTRAINT `fk_venue_reviews_booking_id` FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `venue_reviews` ADD CONSTRAINT `fk_venue_reviews_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `venue_reviews` ADD CONSTRAINT `fk_venue_reviews_venue_id` FOREIGN KEY (`venue_id`) REFERENCES `venues` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `venues` ADD CONSTRAINT `fk_venues_owner_id` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
 SET FOREIGN_KEY_CHECKS = @OLD_FOREIGN_KEY_CHECKS;
 SET UNIQUE_CHECKS = @OLD_UNIQUE_CHECKS;
@@ -1653,7 +1751,6 @@ SET SQL_MODE = @OLD_SQL_MODE;
 -- ----------------------------------------------------------------------------
 SELECT 'users' AS bang, COUNT(*) AS so_dong FROM `users`
 UNION ALL SELECT 'user_tokens' AS bang, COUNT(*) AS so_dong FROM `user_tokens`
-UNION ALL SELECT 'password_reset_tokens' AS bang, COUNT(*) AS so_dong FROM `password_reset_tokens`
 UNION ALL SELECT 'role_requests' AS bang, COUNT(*) AS so_dong FROM `role_requests`
 UNION ALL SELECT 'sports' AS bang, COUNT(*) AS so_dong FROM `sports`
 UNION ALL SELECT 'venues' AS bang, COUNT(*) AS so_dong FROM `venues`
@@ -1675,11 +1772,10 @@ UNION ALL SELECT 'shop_orders' AS bang, COUNT(*) AS so_dong FROM `shop_orders`
 UNION ALL SELECT 'user_notifications' AS bang, COUNT(*) AS so_dong FROM `user_notifications`
 UNION ALL SELECT 'complaints' AS bang, COUNT(*) AS so_dong FROM `complaints`
 UNION ALL SELECT 'news_articles' AS bang, COUNT(*) AS so_dong FROM `news_articles`
-UNION ALL SELECT 'admin_logs' AS bang, COUNT(*) AS so_dong FROM `admin_logs`
+UNION ALL SELECT 'activity_logs' AS bang, COUNT(*) AS so_dong FROM `activity_logs`
 UNION ALL SELECT 'ai_logs' AS bang, COUNT(*) AS so_dong FROM `ai_logs`
 UNION ALL SELECT 'media_images' AS bang, COUNT(*) AS so_dong FROM `media_images`
 UNION ALL SELECT 'pickup_games' AS bang, COUNT(*) AS so_dong FROM `pickup_games`
 UNION ALL SELECT 'pickup_members' AS bang, COUNT(*) AS so_dong FROM `pickup_members`
 UNION ALL SELECT 'complaint_messages' AS bang, COUNT(*) AS so_dong FROM `complaint_messages`
-UNION ALL SELECT 'booking_logs' AS bang, COUNT(*) AS so_dong FROM `booking_logs`
 UNION ALL SELECT 'stock_movements' AS bang, COUNT(*) AS so_dong FROM `stock_movements`;

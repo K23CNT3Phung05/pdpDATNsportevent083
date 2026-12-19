@@ -169,6 +169,7 @@ public class VenueService {
         venue.setCourtNames(cleanCourts(request.courtNames()));
         venue.setContactPhone(cleanPhone(request.contactPhone()));
         venue.setDepositPercent(checkDeposit(request.depositPercent(), owner));
+        venue.setAcceptsPlatformVouchers(Boolean.TRUE.equals(request.acceptsPlatformVouchers()));
 
         venue.setOwnerId(owner.getId());
         // Owners are vetted once when an admin approves their partner request, so their venues go live
@@ -257,6 +258,7 @@ public class VenueService {
         // The deposit is checked against the venue owner's bank account, also when an admin edits the venue.
         User venueOwner = venue.getOwnerId().equals(owner.getId()) ? owner : userRepository.findById(venue.getOwnerId()).orElse(null);
         if (request.depositPercent() != null) venue.setDepositPercent(checkDeposit(request.depositPercent(), venueOwner));
+        if (request.acceptsPlatformVouchers() != null) venue.setAcceptsPlatformVouchers(request.acceptsPlatformVouchers());
 
         if (requiresReview) {
             venue.setStatus(VenueStatus.PENDING);

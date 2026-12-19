@@ -23,13 +23,22 @@ export default function OwnerRentalsPage() {
   }), [rentals]);
   const approvedValue = rentals.filter((r) => r.status === 'APPROVED').reduce((s, r) => s + Number(r.agreedPrice || r.listedPrice || 0), 0);
 
-  const open = (r, mode) => { setError(''); setDeciding({ r, mode, price: r.listedPrice || '', note: '' }); };
+  // An organizer who rents several slots of one day sends them together; the owner can answer them in one go.
+  const sameDay = (r) => rentals.filter((x) => x.status === 'PENDING' && x.tournamentId === r.tournamentId && x.venueId === r.venueId && x.playDate === r.playDate);
+  const open = (r, mode, group = [r]) => { setError(''); setDeciding({ r, group, mode, price: r.listedPrice || '', note: '' }); };
   const submit = async () => {
-    const { r, mode, price, note } = deciding;
+    const { r, group, mode, price, note } = deciding;
     if (mode === 'reject' && !note.trim()) { setError('Vui lòng ghi lý do để BTC chọn sân khác.'); return; }
+    const single = group.length === 1;
     const ok = await run(
-      () => http.put(`/owner/rental-requests/${r.id}/${mode}`, { agreedPrice: mode === 'approve' && price !== '' ? Number(price) : null, note: note.trim() || null }),
-      mode === 'approve' ? 'Đã duyệt — sân được giữ cho trận đấu và BTC đã nhận thông báo' : 'Đã từ chối và báo cho BTC',
+      async () => {
+        for (const x of group) {
+          await http.put(`/owner/rental-requests/${x.id}/${mode}`, { agreedPrice: single && mode === 'approve' && price !== '' ? Number(price) : null, note: note.trim() || null });
+        }
+      },
+      mode === 'approve'
+        ? (single ? 'Đã duyệt — sân được giữ cho trận đấu và BTC đã nhận thông báo' : `Đã duyệt ${group.length} khung giờ ngày ${dayLabel(r.playDate)}`)
+        : 'Đã từ chối và báo cho BTC',
     );
     if (ok) setDeciding(null);
   };
@@ -56,6 +65,7 @@ export default function OwnerRentalsPage() {
           <div className="stack" style={{ '--stack-gap': '0' }}>
             {list.map((r) => {
               const [label, tone] = RENTAL_STATUS[r.status] || [r.status, ''];
+              const group = r.status === 'PENDING' ? sameDay(r) : [];
               return (
                 <div key={r.id} className="reg-row">
                   <div style={{ minWidth: 0 }}>
@@ -80,6 +90,7 @@ export default function OwnerRentalsPage() {
                     {r.status === 'PENDING' && <>
                       <Button size="sm" variant="ghost" icon={XCircle} disabled={busy} onClick={() => open(r, 'reject')}>Từ chối</Button>
                       <Button size="sm" icon={CheckCircle2} disabled={busy} onClick={() => open(r, 'approve')}>Duyệt</Button>
+                      {group.length > 1 && <Button size="sm" variant="ghost" icon={CheckCircle2} disabled={busy} onClick={() => open(r, 'approve', group)}>Duyệt cả {group.length} khung ngày này</Button>}
                     </>}
                   </div>
                 </div>
@@ -95,8 +106,14 @@ export default function OwnerRentalsPage() {
         {deciding && (
           <div className="stack" style={{ '--stack-gap': '12px' }}>
             {error && <Alert tone="danger">{error}</Alert>}
-            <p className="muted" style={{ fontSize: 14 }}>{deciding.r.tournamentName} · {deciding.r.matchLabel || 'Trận đấu'} · {deciding.r.venueName} · {dayLabel(deciding.r.playDate)} {deciding.r.timeSlot}</p>
-            {deciding.mode === 'approve' ? <>
+            <p className="muted" style={{ fontSize: 14 }}>
+              {deciding.r.tournamentName} · {deciding.r.matchLabel || 'Trận đấu'} · {deciding.r.venueName} · {dayLabel(deciding.r.playDate)}{' '}
+              {deciding.group.length > 1 ? `${deciding.group.length} khung: ${deciding.group.map((x) => x.timeSlot).join(', ')}` : deciding.r.timeSlot}
+            </p>
+            {deciding.mode === 'approve' && deciding.group.length > 1 ? <>
+              <Alert tone="info">Mỗi khung được giữ theo giá niêm yết, tổng {formatVnd(deciding.group.reduce((s, x) => s + Number(x.listedPrice || 0), 0))}. Muốn giảm giá riêng khung nào thì bấm Duyệt ở từng khung.</Alert>
+              <Field label="Lời nhắn cho BTC (không bắt buộc)"><input className="control" maxLength={300} value={deciding.note} onChange={(e) => setDeciding({ ...deciding, note: e.target.value })} placeholder="Ví dụ: có sẵn bóng thi đấu và áo bib" /></Field>
+            </> : deciding.mode === 'approve' ? <>
               <Field label="Giá thuê chốt với BTC (đ)" hint={`Giá niêm yết khung giờ: ${formatVnd(deciding.r.listedPrice)}. Có thể giảm cho giải đấu.`}>
                 <input className="control" type="number" min="0" step="10000" value={deciding.price} onChange={(e) => setDeciding({ ...deciding, price: e.target.value })} />
               </Field>

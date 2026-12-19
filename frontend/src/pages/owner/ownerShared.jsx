@@ -1,11 +1,10 @@
 import { CheckCircle2, PackagePlus, Pencil, Phone, Repeat, ScanLine, ShieldAlert, Ticket, Trash2, Wallet, XCircle } from 'lucide-react';
 import { Alert, Button, formatVnd, timeAgo } from '../../components/ui';
 import BookingHistory from '../../components/BookingHistory';
+import { nowStamp, plusDays, today, ymd } from '../../utils/date';
 
 export const asList = (v) => (Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : []);
-export const ymd = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
-export const today = () => ymd(new Date());
-export const plusDays = (n, from = Date.now()) => ymd(new Date(from).getTime() + 86400000 * n);
+export { ymd, today, plusDays };
 export const dayLabel = (s) => new Date(`${s}T00:00:00`).toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit' });
 export const slotStart = (b) => String(b.startTime || b.timeSlot || '').slice(0, 5);
 
@@ -26,7 +25,7 @@ export const VERIFY = { NOT_SUBMITTED: ['Chưa nộp hồ sơ', 'badge-warn'], P
 export const REJECT_REASONS = ['Sân bảo trì đột xuất', 'Khung giờ đã có khách giữ chỗ', 'Thời tiết không đảm bảo', 'Không liên lạc được với khách'];
 export const PRODUCT_CATS = ['Nước uống', 'Đồ ăn', 'Thuê dụng cụ', 'Dụng cụ thể thao', 'Trang phục', 'Phụ kiện', 'Dịch vụ'];
 
-export const freshVenue = () => ({ name: '', address: '', provinceName: '', sportName: 'Bóng đá', pricePerHour: 200000, description: '', imageUrl: '', slots: '06:00 - 07:30\n07:30 - 09:00\n17:00 - 18:30\n18:30 - 20:00\n20:00 - 21:30', lat: '', lng: '', amenities: [], courtType: '', surface: '', cancellationPolicy: '', courtNames: '', contactPhone: '', depositPercent: 0 });
+export const freshVenue = () => ({ name: '', address: '', provinceName: '', sportName: 'Bóng đá', pricePerHour: 200000, description: '', imageUrl: '', slots: '06:00 - 07:30\n07:30 - 09:00\n17:00 - 18:30\n18:30 - 20:00\n20:00 - 21:30', lat: '', lng: '', amenities: [], courtType: '', surface: '', cancellationPolicy: '', courtNames: '', contactPhone: '', depositPercent: 0, acceptsPlatformVouchers: false });
 export const AMENITIES = ['Bãi giữ xe', 'Đèn LED', 'Phòng thay đồ', 'Nhà tắm', 'Wifi', 'Căng tin', 'Cho thuê dụng cụ', 'Mái che', 'Điều hòa', 'Ghế khán giả', 'Trọng tài', 'Camera an ninh'];
 export const COURT_TYPES = ['Sân 5 người', 'Sân 7 người', 'Sân 11 người', 'Sân đơn', 'Sân đôi', 'Sân trong nhà', 'Sân ngoài trời'];
 export const SURFACES = ['Cỏ nhân tạo', 'Cỏ tự nhiên', 'Sàn gỗ', 'Thảm PU', 'Sàn bê tông sơn', 'Sàn acrylic', 'Cát'];
@@ -108,7 +107,7 @@ export function revenueFor({ bookings, orders, from, to, venueId }) {
 }
 
 export function BookingActions({ b, busy, actions, after, onConfirm, onReject, onPaid, onComplete }) {
-  const future = `${b.bookingDate}T${slotStart(b) || '00:00'}` > new Date().toISOString().slice(0, 16);
+  const future = `${b.bookingDate}T${slotStart(b) || '00:00'}` > nowStamp();
   const then = (p) => Promise.resolve(p).then((ok) => { if (ok !== false && after) after(); });
   const stage = b.paymentStage;
   const row = (children) => <div className="row" style={{ '--row-gap': '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>{children}</div>;
@@ -168,7 +167,7 @@ export function BookingRow({ b, busy, actions, showVenue = true }) {
             <small className="muted" style={{ display: 'block', fontSize: 12 }}>
               {Number(b.priceAdjustPercent) ? `${b.priceAdjustPercent > 0 ? '+' : ''}${b.priceAdjustPercent}% khung giờ` : ''}
               {Number(b.priceAdjustPercent) && Number(b.discountAmount) > 0 ? ' · ' : ''}
-              {Number(b.discountAmount) > 0 ? `−${formatVnd(b.discountAmount)} voucher` : ''}
+              {Number(b.discountAmount) > 0 ? `SportEvent bù ${formatVnd(b.discountAmount)} voucher` : ''}
             </small>
           ) : null}
         </div>
@@ -205,7 +204,7 @@ export function BookingDetail({ b }) {
       <div className="price-lines">
         {base > 0 && <div><span>Giá gốc</span><span>{formatVnd(base)}</span></div>}
         {adjust !== 0 && <div className={adjust < 0 ? 'is-minus' : 'is-plus'}><span>{b.priceRulesNote || 'Điều chỉnh khung giờ'}</span><span>{adjust > 0 ? '+' : '−'}{formatVnd(Math.abs(adjust))}</span></div>}
-        {discount > 0 && <div className="is-minus"><span>Voucher {b.voucherCode}</span><span>−{formatVnd(discount)}</span></div>}
+        {discount > 0 && <div className="is-minus"><span>Voucher SportEvent {b.voucherCode} (khách được giảm)</span><span>−{formatVnd(discount)}</span></div>}
         <div><span>Tiền sân</span><span>{formatVnd(court)}</span></div>
         {Number(b.shopTotal) > 0 && <div><span>Đồ tại quầy: {(b.shopOrders || []).map((o) => `${o.productName} ×${o.quantity}`).join(', ')}</span><span>{formatVnd(b.shopTotal)}</span></div>}
         <div className="is-total"><span>Tổng hóa đơn · {b.paymentMethod === 'BANK_TRANSFER' ? 'Chuyển khoản' : 'Tại sân'}</span><span>{formatVnd(b.totalPrice)}</span></div>
@@ -213,6 +212,12 @@ export function BookingDetail({ b }) {
         {Number(b.paidAmount) > 0 && <div className="is-minus"><span>Đã nhận</span><span>{formatVnd(b.paidAmount)}</span></div>}
         {b.status !== 'CANCELLED' && Number(b.remainingAmount) > 0 && Number(b.paidAmount) > 0 && <div><span>Còn thu tại sân</span><span>{formatVnd(b.remainingAmount)}</span></div>}
         {Number(b.refundAmount) > 0 && <div className="is-plus"><span>{b.refundedAt ? 'Đã hoàn cho khách' : 'Cần hoàn cho khách'}</span><span>{formatVnd(b.refundAmount)}</span></div>}
+        {discount > 0 && b.status !== 'CANCELLED' && (
+          <div className="is-plus">
+            <span>SportEvent chuyển bù voucher · {b.voucherSettledAt ? `đã nhận ${new Date(b.voucherSettledAt).toLocaleDateString('vi-VN')}` : b.status === 'COMPLETED' ? 'chờ đối soát cuối tháng' : 'tính khi lịch hoàn tất'}</span>
+            <span>+{formatVnd(discount)}</span>
+          </div>
+        )}
       </div>
       {b.paymentStage === 'TRANSFER_CLAIMED' && <Alert tone="warn">Khách báo đã chuyển khoản lúc {String(b.transferClaimedAt || '').slice(11, 16)}. Kiểm tra tài khoản ngân hàng (nội dung có mã <strong>{b.seriesCode || b.bookingCode}</strong>) rồi bấm “Đã nhận cọc”. Chỉ xác nhận khi tiền đã thực sự vào tài khoản.</Alert>}
       {b.paymentStage === 'AWAITING_TRANSFER' && <Alert tone="info">Đang giữ chỗ chờ khách chuyển cọc{b.holdUntil ? ` đến ${String(b.holdUntil).slice(11, 16)}` : ''}. Quá hạn lịch sẽ tự hủy.</Alert>}
@@ -255,29 +260,6 @@ export function ProductTable({ products, orders = [], venueActions, showVenue = 
           })}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-/** Single-series daily revenue bars: one brand hue, 4px rounded tops on a shared baseline, hover tooltip per bar. */
-export function RevenueBars({ days }) {
-  const max = Math.max(1, ...days.map((d) => d.value));
-  return (
-    <div className="rev-chart" role="img" aria-label={`Doanh thu ${days.length} ngày`}>
-      <div className="rev-bars">
-        {days.map((d) => {
-          const h = Math.max(d.value ? 3 : 0, (d.value / max) * 100);
-          return (
-            <div key={d.date} className="rev-col" tabIndex={0} aria-label={`${dayLabel(d.date)}: ${formatVnd(d.value)}`}>
-              <span className="rev-tip" style={{ bottom: `calc(${Math.min(h, 80)}% + 6px)` }}><strong>{formatVnd(d.value)}</strong><small>{dayLabel(d.date)}{d.count ? ` · ${d.count} lịch` : ''}</small></span>
-              <span className="rev-bar" style={{ height: `${h}%` }} />
-            </div>
-          );
-        })}
-      </div>
-      <div className="rev-axis">
-        {days.map((d, i) => <span key={d.date}>{days.length <= 14 || i % Math.ceil(days.length / 10) === 0 ? new Date(`${d.date}T00:00:00`).getDate() : ''}</span>)}
-      </div>
     </div>
   );
 }

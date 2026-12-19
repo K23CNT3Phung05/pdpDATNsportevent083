@@ -71,6 +71,43 @@ class SportEventIntegrationTest {
     }
 
     @Test
+    void testEachRoleKeepsToItsOwnFeatures() throws Exception {
+        String ownerToken = loginAndGetToken("owner@sportevent.vn", "Owner@123");
+        String organizerToken = loginAndGetToken("organizer@sportevent.vn", "Organizer@123");
+        String adminToken = loginAndGetToken("admin@sportevent.vn", "Admin@123");
+        String customerToken = loginAndGetToken("customer@sportevent.vn", "Customer@123");
+
+        // Player actions (book, buy, join a game, register a team, redeem points) are refused before any validation for non-customers.
+        String[] playerActions = {"/api/bookings", "/api/bookings/recurring", "/api/shop/orders", "/api/pickups", "/api/pickups/1/join",
+                "/api/tournaments/register", "/api/teams", "/api/loyalty/redeem", "/api/payments/vnpay/create", "/api/favorites/1"};
+        for (String token : new String[]{ownerToken, organizerToken, adminToken}) {
+            for (String path : playerActions) {
+                mockMvc.perform(post(path).header("Authorization", "Bearer " + token)
+                                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                        .andExpect(status().isForbidden());
+            }
+        }
+
+        // Admins moderate through /api/admin/** only; partner operations stay with the partner.
+        mockMvc.perform(get("/api/venues/my-venues").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/tournaments").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/bookings/owner-bookings").header("Authorization", "Bearer " + organizerToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/venues").header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden());
+
+        // Each partner still reaches its own channel.
+        mockMvc.perform(get("/api/venues/my-venues").header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/tournaments/my-tournaments").header("Authorization", "Bearer " + organizerToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void testRegisterAndLogoutRevokesToken() throws Exception {
         String uniqueEmail = "newuser_" + System.currentTimeMillis() + "@sportevent.vn";
         String registerBody = """
@@ -289,6 +326,102 @@ class SportEventIntegrationTest {
         mockMvc.perform(get("/api/bookings/my-bookings").header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.walkIn == true)]").isEmpty());
+    }
+
+    @Test
+    void testSeveralSlotsInOneGoForWalkInAndTournamentRental() throws Exception {
+        String ownerToken = loginAndGetToken("owner@sportevent.vn", "Owner@123");
+        String organizerToken = loginAndGetToken("organizer@sportevent.vn", "Organizer@123");
+
+        MvcResult venueRes = mockMvc.perform(post("/api/venues")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"San Nhieu Khung","address":"2 Le Loi, Quan 1, TP.HCM","pricePerHour":200000,
+                                 "sportName":"Bóng đá","latitude":10.7769,"longitude":106.7009,
+                                 "slots":"07:00 - 08:00,08:00 - 09:00,09:00 - 10:00,10:00 - 11:00"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long venueId = objectMapper.readTree(venueRes.getResponse().getContentAsString()).get("id").asLong();
+        String day = LocalDate.now().plusDays(12).toString();
+
+        // 1. Khach tai quay choi 2 tieng: chu san giu 2 khung trong mot lan
+        String walkIn = """
+                {"venueId":%d,"bookingDate":"%s","timeSlots":[%s],"customerName":"Chi Lan","customerPhone":"0987654321","paid":false}
+                """;
+        mockMvc.perform(post("/api/owner/walk-in-bookings/batch")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(walkIn.formatted(venueId, day, "\"07:00 - 08:00\",\"08:00 - 09:00\"")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[*].walkIn", everyItem(is(true))));
+
+        // 2. Mot khung da kin thi ca lo khong duoc giu (khung 09:00 van trong)
+        mockMvc.perform(post("/api/owner/walk-in-bookings/batch")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(walkIn.formatted(venueId, day, "\"08:00 - 09:00\",\"09:00 - 10:00\"")))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/bookings/venue/" + venueId + "/booked-slots?date=" + day))
+                .andExpect(jsonPath("$", not(hasItem("09:00 - 10:00"))));
+
+        // 3. Ban to chuc thue 2 khung con lai trong mot yeu cau, chu san duyet tung khung
+        MvcResult tRes = mockMvc.perform(post("/api/tournaments")
+                        .header("Authorization", "Bearer " + organizerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Giai Thue Ca Ngay","sport":"Bóng đá","location":"San Nhieu Khung",
+                                 "startDate":"%s","endDate":"%s","maxTeams":4,"fee":0,"latitude":10.7769,"longitude":106.7009}
+                                """.formatted(day, day)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.lat").value(10.7769))
+                .andExpect(jsonPath("$.lng").value(106.7009))
+                .andReturn();
+        long tournamentId = objectMapper.readTree(tRes.getResponse().getContentAsString()).get("id").asLong();
+        String rental = """
+                {"venueId":%d,"tournamentId":%d,"playDate":"%s","timeSlots":["09:00 - 10:00","10:00 - 11:00"],"matchLabel":"Vong bang"}
+                """.formatted(venueId, tournamentId, day);
+        MvcResult rRes = mockMvc.perform(post("/api/organizer/rental-requests")
+                        .header("Authorization", "Bearer " + organizerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(rental))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[*].status", everyItem(is("PENDING"))))
+                .andReturn();
+        // Gui lai cung cac khung khi chua duyet -> bi chan
+        mockMvc.perform(post("/api/organizer/rental-requests")
+                        .header("Authorization", "Bearer " + organizerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(rental))
+                .andExpect(status().isConflict());
+        for (JsonNode r : objectMapper.readTree(rRes.getResponse().getContentAsString())) {
+            mockMvc.perform(put("/api/owner/rental-requests/" + r.get("id").asLong() + "/approve")
+                            .header("Authorization", "Bearer " + ownerToken)
+                            .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("APPROVED"));
+        }
+        mockMvc.perform(get("/api/bookings/venue/" + venueId + "/booked-slots?date=" + day))
+                .andExpect(jsonPath("$", hasItems("07:00 - 08:00", "08:00 - 09:00", "09:00 - 10:00", "10:00 - 11:00")));
+
+        // 4. Doi tu rut dang ky truoc khi chot danh sach; ban to chuc khong rut ho duoc qua API nay
+        String customerToken = loginAndGetToken("customer@sportevent.vn", "Customer@123");
+        MvcResult regRes = mockMvc.perform(post("/api/tournaments/register")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"tournamentId":%d,"teamName":"FC Rut Dang Ky","captainName":"Anh Nam","phone":"0904000009","paymentMethod":"CASH"}
+                                """.formatted(tournamentId)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long regId = objectMapper.readTree(regRes.getResponse().getContentAsString()).get("id").asLong();
+        mockMvc.perform(delete("/api/tournaments/registrations/" + regId).header("Authorization", "Bearer " + organizerToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/tournaments/registrations/" + regId).header("Authorization", "Bearer " + customerToken))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/tournaments/my-registrations").header("Authorization", "Bearer " + customerToken))
+                .andExpect(jsonPath("$[?(@.id == " + regId + ")]").isEmpty());
     }
 
     @Test
