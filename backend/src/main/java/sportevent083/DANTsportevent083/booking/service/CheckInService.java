@@ -68,6 +68,7 @@ public class CheckInService {
     }
 
     @Transactional
+    // CN: Xu ly check-in: tim lich theo ma QR, kiem tra gio, danh dau khach da den, thu tien
     public BookingResponse checkIn(String ownerEmail, String rawCode, boolean collectPayment) {
         Target t = find(ownerEmail, rawCode);
         Booking booking = t.booking();

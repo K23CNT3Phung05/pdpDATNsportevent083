@@ -7,6 +7,7 @@ import lombok.Setter;
 
 import java.time.LocalDateTime;
 
+// CN: Bảng đánh giá sân
 @Entity
 @Table(name = "venue_reviews", uniqueConstraints = @UniqueConstraint(name = "uk_venue_review_booking", columnNames = "booking_id"), indexes = @Index(name = "idx_venue_reviews_venue_created", columnList = "venue_id, created_at"))
 @Getter

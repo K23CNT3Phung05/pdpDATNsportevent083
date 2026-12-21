@@ -13,6 +13,7 @@ import sportevent083.DANTsportevent083.team.service.TeamService;
 import java.util.List;
 import java.util.Map;
 
+// CN: API đội của khách: tạo, sửa, xóa đội và thành viên
 @RestController
 @RequestMapping("/api/teams")
 public class TeamController {
@@ -23,17 +24,20 @@ public class TeamController {
         this.teamService = teamService;
     }
 
+    // CN: Doi - danh sach
     @GetMapping
     public ResponseEntity<List<TeamResponse>> getAllTeams() {
         return ResponseEntity.ok(teamService.getAllTeams());
     }
 
+    // CN: Doi - doi cua toi
     @GetMapping("/my-teams")
     public ResponseEntity<List<TeamResponse>> getMyTeams(Authentication authentication) {
         String email = requireAuthenticatedUser(authentication);
         return ResponseEntity.ok(teamService.getMyTeams(email));
     }
 
+    // CN: Doi - tao doi
     @PostMapping
     public ResponseEntity<TeamResponse> createTeam(
             Authentication authentication,
@@ -43,6 +47,7 @@ public class TeamController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    // CN: Doi - sua doi
     @PutMapping("/{id}")
     public ResponseEntity<TeamResponse> updateTeam(
             Authentication authentication,
@@ -52,6 +57,7 @@ public class TeamController {
         return ResponseEntity.ok(teamService.updateTeam(id, email, request));
     }
 
+    // CN: Doi - xoa doi
     @DeleteMapping("/{id}")
     public ResponseEntity<Map<String, String>> deleteTeam(
             Authentication authentication,

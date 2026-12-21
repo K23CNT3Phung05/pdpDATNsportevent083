@@ -1,5 +1,6 @@
-import { CheckCircle2, PackagePlus, Pencil, Phone, Repeat, ScanLine, ShieldAlert, Ticket, Trash2, Wallet, XCircle } from 'lucide-react';
-import { Alert, Button, formatVnd, timeAgo } from '../../components/ui';
+import { CheckCircle2, PackagePlus, Pencil, Phone, Printer, Repeat, ScanLine, ShieldAlert, Ticket, Trash2, Wallet, XCircle } from 'lucide-react';
+import { Alert, Button, formatVnd, timeAgo, useToast } from '../../components/ui';
+import { openInvoice } from '../../utils/invoice';
 import BookingHistory from '../../components/BookingHistory';
 import { nowStamp, plusDays, today, ymd } from '../../utils/date';
 
@@ -23,7 +24,7 @@ export const VENUE_STATUS ={ PENDING: ['Chờ admin duyệt lại', 'badge-warn'
 export const ORDER_STATUS = { PENDING: ['Chờ xử lý', 'badge-warn'], READY_FOR_PICKUP: ['Sẵn sàng tại quầy', 'badge-info'], SHIPPING: ['Đang giao', 'badge-info'], COMPLETED: ['Khách đã nhận', 'badge-ok'], CANCELLED: ['Đã hủy', 'badge-danger'] };
 export const VERIFY = { NOT_SUBMITTED: ['Chưa nộp hồ sơ', 'badge-warn'], PENDING: ['Đang chờ xác minh', 'badge-warn'], VERIFIED: ['Đã xác minh', 'badge-ok'], REJECTED: ['Cần bổ sung', 'badge-danger'] };
 export const REJECT_REASONS = ['Sân bảo trì đột xuất', 'Khung giờ đã có khách giữ chỗ', 'Thời tiết không đảm bảo', 'Không liên lạc được với khách'];
-export const PRODUCT_CATS = ['Nước uống', 'Đồ ăn', 'Thuê dụng cụ', 'Dụng cụ thể thao', 'Trang phục', 'Phụ kiện', 'Dịch vụ'];
+export const PRODUCT_CATS = ['Nước uống', 'Đồ ăn', 'Thuê dụng cụ', 'Trang phục', 'Phụ kiện', 'Dịch vụ'];
 
 export const freshVenue = () => ({ name: '', address: '', provinceName: '', sportName: 'Bóng đá', pricePerHour: 200000, description: '', imageUrl: '', slots: '06:00 - 07:30\n07:30 - 09:00\n17:00 - 18:30\n18:30 - 20:00\n20:00 - 21:30', lat: '', lng: '', amenities: [], courtType: '', surface: '', cancellationPolicy: '', courtNames: '', contactPhone: '', depositPercent: 0, acceptsPlatformVouchers: false });
 export const AMENITIES = ['Bãi giữ xe', 'Đèn LED', 'Phòng thay đồ', 'Nhà tắm', 'Wifi', 'Căng tin', 'Cho thuê dụng cụ', 'Mái che', 'Điều hòa', 'Ghế khán giả', 'Trọng tài', 'Camera an ninh'];
@@ -178,6 +179,7 @@ export function BookingRow({ b, busy, actions, showVenue = true }) {
 }
 
 export function BookingDetail({ b }) {
+  const toast = useToast();
   const [label, tone] = BOOKING_STATUS[b.status] || [b.status, ''];
   const [pl, pt] = PAYMENT[b.paymentStatus] || [b.paymentStatus, ''];
   const base = Number(b.basePrice || 0);
@@ -228,7 +230,10 @@ export function BookingDetail({ b }) {
       {b.status === 'CONFIRMED' && !b.checkedInAt && <p className="muted" style={{ fontSize: 12.5 }}><ShieldAlert size={13} style={{ verticalAlign: -2 }} /> {b.walkIn
         ? 'Lịch do bạn đặt hộ, khách không dùng ứng dụng: nếu cần đổi hoặc hủy, hãy gọi cho khách theo số ở trên.'
         : 'Lịch đã tự xác nhận khi khách đặt. Nếu sân có sự cố, bấm Hủy lịch và ghi lý do — khách nhận thông báo ngay.'}</p>}
-      {b.createdAt && <small className="muted">Đặt {timeAgo(b.createdAt)}</small>}
+      <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+        {b.createdAt ? <small className="muted">Đặt {timeAgo(b.createdAt)}</small> : <span />}
+        {b.id && <Button size="sm" variant="ghost" icon={Printer} onClick={() => { if (!openInvoice(b.id, (e) => toast.error('Không lập được hóa đơn', e.message))) toast.error('Trình duyệt chặn cửa sổ in', 'Hãy cho phép cửa sổ bật lên.'); }}>In hóa đơn</Button>}
+      </div>
       {b.id && <BookingHistory key={b.id} bookingId={b.id} />}
     </div>
   );

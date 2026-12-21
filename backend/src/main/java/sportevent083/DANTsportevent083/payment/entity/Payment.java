@@ -7,6 +7,7 @@ import lombok.Setter;
 
 import java.time.LocalDateTime;
 
+// CN: Bảng giao dịch thanh toán của lịch đặt
 @Entity
 @Table(name = "payments")
 @Getter

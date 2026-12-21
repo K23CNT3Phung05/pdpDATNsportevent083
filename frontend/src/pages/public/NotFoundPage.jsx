@@ -1,3 +1,4 @@
+// Trang 404 khi đường dẫn không tồn tại
 import { Link } from 'react-router-dom';
 import { Home, MapPin } from 'lucide-react';
 

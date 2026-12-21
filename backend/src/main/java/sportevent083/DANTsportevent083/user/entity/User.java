@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
                 )
         }
 )
+// CN: Bảng người dùng: thông tin, vai trò, trạng thái, tài khoản ngân hàng
 @Getter
 @Setter
 @NoArgsConstructor

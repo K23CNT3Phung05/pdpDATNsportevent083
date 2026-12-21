@@ -7,6 +7,7 @@ import lombok.Setter;
 
 import java.time.LocalDateTime;
 
+// CN: Bảng đội thi đấu
 @Entity
 @Table(name = "teams")
 @Getter

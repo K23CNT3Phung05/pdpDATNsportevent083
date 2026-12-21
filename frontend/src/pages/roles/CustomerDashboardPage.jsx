@@ -1,3 +1,4 @@
+// Tài khoản khách hàng: lịch đặt sân, giải đấu, đội, đơn hàng (theo dõi giao hàng, hủy đơn), thanh toán, sân yêu thích, khiếu nại, hồ sơ
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -13,6 +14,7 @@ import ContactButtons from '../../components/ContactButtons';
 import TransferDialog from '../../components/TransferDialog';
 import { initials, useAuth } from '../../context/AuthContext';
 import { http } from '../../services/http';
+import { openInvoice } from '../../utils/invoice';
 import { COMPLAINT_STATUS, COMPLAINT_TARGET, PAY_STAGE } from '../owner/ownerShared';
 
 const BOOKING_STATUS = {
@@ -29,30 +31,8 @@ const ORDER_STATUS = { PENDING: 'Chờ xử lý', READY_FOR_PICKUP: 'Sẵn sàng
 const CANCEL_REASONS = ['Bận việc đột xuất', 'Thời tiết xấu', 'Không đủ người', 'Đặt nhầm giờ/sân'];
 const startOf =(b) => new Date(`${b.bookingDate}T${String(b.startTime || '00:00').slice(0, 5)}:00`);
 const endOf = (b) => new Date(`${b.bookingDate}T${String(b.endTime || b.startTime || '00:00').slice(0, 5)}:00`);
-const escapeHtml = (v) => String(v ?? '—').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const asList = (v) => (Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : []);
-
-function printReceipt(b, name) {
-  const w = window.open('', '_blank', 'width=760,height=860');
-  if (!w) return false;
-  const rows = [
-    ['Mã đặt sân', b.bookingCode], ['Khách hàng', b.customerName || name], ['Sân', b.venueName], ['Địa chỉ', b.venueAddress],
-    ['Ngày chơi', new Date(b.bookingDate).toLocaleDateString('vi-VN')], ['Khung giờ', b.timeSlot],
-    ['Giá niêm yết', formatVnd(b.basePrice || b.courtPrice)],
-    ...(b.priceAdjustPercent ? [[b.priceRulesNote || 'Điều chỉnh khung giờ', `${b.priceAdjustPercent}%`]] : []),
-    ...(b.discountAmount > 0 ? [[`Voucher ${b.voucherCode}`, `-${formatVnd(b.discountAmount)}`]] : []),
-    ...(b.shopOrders || []).map((i) => [`${i.productName} × ${i.quantity}`, formatVnd(i.totalAmount)]),
-    ['Thanh toán', `${PAY_METHOD[b.paymentMethod] || b.paymentMethod} · ${PAY_STATUS[b.paymentStatus] || b.paymentStatus}`],
-    ['Trạng thái', BOOKING_STATUS[b.status]?.[0] || b.status],
-  ];
-  w.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Biên nhận ${escapeHtml(b.bookingCode)}</title><style>
-  body{margin:0;padding:36px;background:#f5f4f0;color:#0b1a30;font:15px/1.55 "Be Vietnam Pro",Arial,sans-serif}.p{max-width:640px;margin:auto;background:#fff;border-radius:14px;padding:36px;border:1px solid #e8e4db;border-top:4px solid #c99a45}
-  .b{color:#8a6420;font-weight:800;letter-spacing:.1em;font-size:12px;text-transform:uppercase}h1{margin:6px 0 2px;font-size:26px}.m{color:#6b7280}.r{display:flex;justify-content:space-between;gap:20px;padding:11px 0;border-bottom:1px solid #e8e4db}.r span:first-child{color:#6b7280}.r span:last-child{font-weight:600;text-align:right}
-  .t{display:flex;justify-content:space-between;padding:18px 0;font-size:20px;font-weight:800;color:#16305a}.f{font-size:12px;color:#6b7280;border-top:1px dashed #d8d2c5;padding-top:14px}button{margin-top:16px;border:1px solid #0b1a30;border-radius:10px;background:#102549;color:#fff;padding:11px 18px;font-weight:700;cursor:pointer}@media print{body{background:#fff;padding:0}.p{border:0}button{display:none}}
-  </style></head><body><main class="p"><div class="b">SportEvent · Biên nhận đặt sân</div><h1>${escapeHtml(b.venueName)}</h1><div class="m">Xuất trình biên nhận khi đến sân.</div><div style="margin:22px 0">${rows.map(([l, v]) => `<div class="r"><span>${escapeHtml(l)}</span><span>${escapeHtml(v)}</span></div>`).join('')}</div><div class="t"><span>Tổng thanh toán</span><span>${escapeHtml(formatVnd(b.totalPrice))}</span></div><div class="f">Chứng từ đặt sân, không thay thế hóa đơn VAT.</div><button onclick="print()">In / Lưu PDF</button></main></body></html>`);
-  w.document.close();
-  return true;
-}
+const dmy = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
 
 export default function CustomerDashboardPage() {
   const { pathname, state: routeState } = useLocation();
@@ -78,6 +58,7 @@ export default function CustomerDashboardPage() {
   const [complaintTarget, setComplaintTarget] = useState(null);
   const [qrBooking, setQrBooking] = useState(null);
   const [payBooking, setPayBooking] = useState(null);
+  const [payOrder, setPayOrder] = useState(null);
 
   const [bookingFilter, setBookingFilter] = useState('upcoming');
   const [cancelTarget, setCancelTarget] = useState(null);
@@ -129,6 +110,7 @@ export default function CustomerDashboardPage() {
   const reviewed = (id) => reviews.find((r) => Number(r.bookingId) === Number(id));
   const canCancel = (b) => b.cancellableUntil && new Date(b.cancellableUntil) > now;
 
+  // CN: Khach huy lich dat san
   const doCancel = async () => {
     setBusy(true);
     try {
@@ -210,6 +192,25 @@ export default function CustomerDashboardPage() {
     } catch (err) { toast.error('Không gửi được đánh giá', err.message); } finally { setBusy(false); }
   };
 
+  // After play: games finished in the last 14 days that the customer has not rated yet.
+  const toReview = bookings
+    .filter((b) => b.status === 'COMPLETED' && !reviewed(b.id) && (now - endOf(b)) < 14 * 86400000)
+    .sort((a, b) => endOf(b) - endOf(a));
+  const lastPlayed = toReview[0];
+  const reviewPrompt = lastPlayed ? (
+    <div className="card card-pad row-between" style={{ flexWrap: 'wrap', gap: 12, borderColor: 'var(--gold-300, #e4c98f)' }}>
+      <div>
+        <strong style={{ display: 'block' }}><Star size={15} style={{ verticalAlign: -2 }} /> Bạn vừa chơi ở {lastPlayed.venueName}, sân thế nào?</strong>
+        <small className="muted">{lastPlayed.courtName ? `${lastPlayed.courtName} · ` : ''}{lastPlayed.timeSlot} · {new Date(lastPlayed.bookingDate).toLocaleDateString('vi-VN')}
+          {toReview.length > 1 ? ` · còn ${toReview.length - 1} lịch khác chưa đánh giá` : ''}</small>
+      </div>
+      <div className="row" style={{ '--row-gap': '8px' }}>
+        <Button size="sm" variant="ghost" onClick={() => { if (!openInvoice(lastPlayed.id, (e) => toast.error('Không lập được hóa đơn', e.message))) toast.error('Trình duyệt chặn cửa sổ in', 'Hãy cho phép cửa sổ bật lên.'); }}><Printer size={14} /> Hóa đơn</Button>
+        <Button size="sm" onClick={() => openReview(lastPlayed)}><Star size={14} /> Đánh giá sân</Button>
+      </div>
+    </div>
+  ) : null;
+
   const payVnpay = async (b) => {
     try {
       const res = await http.post('/payments/vnpay/create', { bookingId: b.id });
@@ -287,7 +288,7 @@ export default function CustomerDashboardPage() {
         <div className="row" style={{ '--row-gap': '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           {(b.status === 'PENDING' || b.status === 'CONFIRMED') && !canCancel(b) && start > now && <small className="muted" style={{ marginRight: 'auto' }}>Đã quá hạn tự hủy, vui lòng liên hệ chủ sân</small>}
           {canCancel(b) && <small className="muted" style={{ marginRight: 'auto' }}>Hủy miễn phí đến {formatHourDate(b.cancellableUntil)}</small>}
-          <Button size="sm" variant="ghost" onClick={() => { if (!printReceipt(b, name)) toast.error('Trình duyệt chặn cửa sổ in', 'Hãy cho phép cửa sổ bật lên.'); }}><Printer size={14} /> Biên nhận</Button>
+          <Button size="sm" variant="ghost" onClick={() => { if (!openInvoice(b.id, (e) => toast.error('Không lập được hóa đơn', e.message))) toast.error('Trình duyệt chặn cửa sổ in', 'Hãy cho phép cửa sổ bật lên.'); }}><Printer size={14} /> Hóa đơn</Button>
           {b.status === 'COMPLETED' && <Button size="sm" variant="soft" onClick={() => openReview(b)}><Star size={14} /> {reviewed(b.id) ? 'Sửa đánh giá' : 'Đánh giá'}</Button>}
           {(b.status === 'COMPLETED' || b.status === 'CANCELLED' || (b.status === 'CONFIRMED' && start <= now)) && (
             <Button size="sm" variant="ghost" onClick={() => setComplaintTarget({ type: 'BOOKING', id: b.id, label: `${b.bookingCode} · ${b.venueName} · ${b.timeSlot}` })}><Flag size={14} /> Khiếu nại</Button>
@@ -337,6 +338,7 @@ export default function CustomerDashboardPage() {
         <div className="stack">{[0, 1, 2].map((i) => <Skeleton key={i} height={120} radius={20} />)}</div>
       ) : (
         <>
+          {(tab === 'overview' || tab === 'bookings') && reviewPrompt}
           {tab === 'overview' && (
             <div className="stack" style={{ '--stack-gap': '20px' }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
@@ -438,13 +440,41 @@ export default function CustomerDashboardPage() {
                   <div style={{ flex: 1, minWidth: 200 }}>
                     <strong>{o.productName} × {o.quantity || 1}</strong>
                     <p className="muted" style={{ fontSize: 12.5 }}>{o.orderCode} · {o.fulfillmentType === 'ON_SITE' ? `Nhận tại ${o.venueName || 'sân'}` : `Giao tới ${o.shippingAddress}`} · {timeAgo(o.createdAt)}</p>
+                    {o.fulfillmentType === 'DELIVERY' && (
+                      <div className="stack" style={{ '--stack-gap': '4px', marginTop: 6, fontSize: 12.5 }}>
+                        <div className="order-steps" aria-label="Tiến trình giao hàng">
+                          {o.status === 'CANCELLED'
+                            ? <span className="is-stop">Đã hủy{o.cancelReason ? `: ${o.cancelReason}` : ''}</span>
+                            : [['Chờ shop gửi', true], ['Đã gửi hàng', ['SHIPPING', 'COMPLETED'].includes(o.status)], ['Đã nhận', o.status === 'COMPLETED']]
+                              .map(([label, done]) => <span key={label} className={done ? 'is-done' : ''}>{label}</span>)}
+                        </div>
+                        <span className="muted">
+                          Shop {o.venueName} gửi hàng · phí giao {formatVnd(o.shippingFee || 0)}{o.distanceKm != null ? ` (${o.distanceKm} km)` : ''}
+                          {o.expectedFrom && o.status !== 'CANCELLED' && o.status !== 'COMPLETED' ? ` · dự kiến nhận ${dmy(o.expectedFrom)}${o.expectedTo && o.expectedTo !== o.expectedFrom ? ` – ${dmy(o.expectedTo)}` : ''}` : ''}
+                        </span>
+                        {o.carrier && <span>Vận chuyển: <strong>{o.carrier}</strong>{o.trackingCode ? <> · mã vận đơn / SĐT shipper: <strong>{o.trackingCode}</strong></> : null}</span>}
+                        {o.status === 'CANCELLED' && o.paymentStatus === 'SUCCESS' && <span style={{ color: "#b54708" }}>Đơn đã thanh toán: shop sẽ hoàn tiền cho bạn.</span>}
+                        {o.paymentStatus === 'REFUNDED' && <span>Shop đã hoàn tiền.</span>}
+                      </div>
+                    )}
                   </div>
-                  <span className={`badge ${o.status === 'COMPLETED' ? 'badge-ok' : o.status === 'CANCELLED' ? 'badge-danger' : 'badge-warn'}`}>{ORDER_STATUS[o.status] || o.status}</span>
+                  <span className={`badge ${o.status === 'COMPLETED' ? 'badge-ok' : o.status === 'CANCELLED' ? 'badge-danger' : 'badge-warn'}`}>{o.fulfillmentType === 'DELIVERY' && o.status === 'PENDING' ? 'Chờ shop gửi' : ORDER_STATUS[o.status] || o.status}</span>
                   <strong style={{ color: 'var(--brand-700)' }}>{formatVnd(o.totalAmount)}</strong>
+                  {o.paymentMethod === 'BANK_TRANSFER' && o.paymentStatus !== 'SUCCESS' && o.status !== 'CANCELLED' && (
+                    <Button size="sm" variant="soft" onClick={() => setPayOrder(o.id)}>Xem mã QR chuyển khoản</Button>
+                  )}
                   {['READY_FOR_PICKUP', 'SHIPPING'].includes(o.status) && (
                     <Button size="sm" variant="soft" onClick={() => http.put(`/shop/orders/${o.id}/received`)
                       .then(() => { toast.success('Đã nhận hàng', o.orderCode); loadAll(); })
                       .catch((e) => toast.error('Không xác nhận được', e.message))}>Tôi đã nhận</Button>
+                  )}
+                  {o.fulfillmentType === 'DELIVERY' && o.status === 'PENDING' && (
+                    <Button size="sm" variant="ghost" onClick={() => {
+                      if (!window.confirm(`Hủy đơn ${o.orderCode}? Shop chưa gửi hàng nên bạn hủy được.`)) return;
+                      http.put(`/shop/orders/${o.id}/cancel`)
+                        .then(() => { toast.success('Đã hủy đơn', o.orderCode); loadAll(); })
+                        .catch((e) => toast.error('Không hủy được', e.message));
+                    }}>Hủy đơn</Button>
                   )}
                   {o.status !== 'PENDING' && (
                     <button type="button" className="icon-btn" aria-label={`Khiếu nại đơn ${o.orderCode}`} title="Khiếu nại đơn hàng"
@@ -549,9 +579,9 @@ export default function CustomerDashboardPage() {
               <form className="card card-pad stack" onSubmit={saveProfile}>
                 <h2 className="h3">Thông tin cá nhân</h2>
                 <Alert tone="danger">{formError}</Alert>
-                <Field label="Họ và tên" htmlFor="p-name"><input id="p-name" className="control" value={profile.fullName || ''} onChange={(e) => setProfile({ ...profile, fullName: e.target.value })} required /></Field>
+                <Field label="Họ và tên" htmlFor="p-name"><input id="p-name" className="control" autoComplete="name" maxLength={100} value={profile.fullName || ''} onChange={(e) => setProfile({ ...profile, fullName: e.target.value })} required /></Field>
                 <Field label="Email" htmlFor="p-email"><input id="p-email" type="email" className="control" value={profile.email || ''} onChange={(e) => setProfile({ ...profile, email: e.target.value })} required /></Field>
-                <Field label="Số điện thoại" htmlFor="p-phone" hint="Dùng để điền sẵn khi đặt sân"><input id="p-phone" type="tel" className="control" value={profile.phone || ''} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} /></Field>
+                <Field label="Số điện thoại" htmlFor="p-phone" hint="Dùng để điền sẵn khi đặt sân"><input id="p-phone" type="tel" maxLength={13} className="control" value={profile.phone || ''} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} /></Field>
                 <Button type="submit">Lưu thay đổi</Button>
               </form>
               <form className="card card-pad stack" onSubmit={changePassword}>
@@ -567,6 +597,7 @@ export default function CustomerDashboardPage() {
       )}
 
       <BookingQrDialog booking={qrBooking} onClose={() => setQrBooking(null)} />
+      <TransferDialog open={Boolean(payOrder)} orderId={payOrder} onClose={() => { setPayOrder(null); loadAll(); }} onChanged={loadAll} />
       <TransferDialog open={Boolean(payBooking)} bookingId={payBooking?.id} onClose={() => { setPayBooking(null); loadAll(); }} onChanged={loadAll} />
       <ComplaintDialog target={complaintTarget} onClose={() => setComplaintTarget(null)} onSent={() => { loadAll(); setTab('complaints'); if (pathname !== '/profile') navigate('/profile', { replace: true }); }} />
 

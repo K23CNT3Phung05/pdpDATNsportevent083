@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+// CN: Đổi lỗi nghiệp vụ thành mã HTTP và thông báo tiếng Việt (400/403/404/409)
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -70,6 +71,13 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleMissingParam(MissingServletRequestParameterException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.error(400, "Thiếu tham số bắt buộc: " + ex.getParameterName()));
+    }
+
+    // A wrong value in the address, like /api/bookings/abc: a bad request, not a server fault.
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error(400, "Giá trị không hợp lệ: " + ex.getName()));
     }
 
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)

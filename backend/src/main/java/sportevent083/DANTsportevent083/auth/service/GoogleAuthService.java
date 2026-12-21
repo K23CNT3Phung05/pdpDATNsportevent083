@@ -61,6 +61,7 @@ public class GoogleAuthService {
     record GoogleIdentity(String sub, String email, String name) { }
 
     @Transactional
+    // CN: Xu ly dang nhap Google: xac minh ma Google, tao tai khoan neu chua co, cap token
     public AuthResponse signIn(String credential) {
         if (!enabled()) throw new IllegalStateException("Đăng nhập Google chưa được cấu hình trên máy chủ.");
         GoogleIdentity id = verify(credential);

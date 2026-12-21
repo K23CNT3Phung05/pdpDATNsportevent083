@@ -402,6 +402,14 @@ p > svg, span > svg, li > svg, small > svg, label > svg, a > svg { display: inli
 .acc-card > header p { margin-top: 8px; color: var(--muted); font-size: 15px; }
 .acc-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 28px; color: var(--muted); font-size: 13px; font-weight: 600; transition: color var(--t-fast), gap var(--t-fast); }
 .acc-back:hover { color: var(--brand-700); gap: 9px; }
+.acc-pick { position: relative; }
+.acc-list { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; margin: 0; padding: 6px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 28px rgba(15,23,42,.12); max-height: 280px; overflow-y: auto; }
+.acc-list button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: none; text-align: left; cursor: pointer; }
+.acc-list button:hover, .acc-list button[aria-selected="true"] { border-color: var(--brand-400); background: var(--brand-50); }
+.acc-list li + li { margin-top: 4px; }
+.acc-list strong { display: block; font-size: 13.5px; }
+.acc-list small { color: var(--muted); font-size: 12px; }
+.acc-list-ico { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; background: var(--brand-50); color: var(--brand-700); flex-shrink: 0; }
 .acc-divider { display: flex; align-items: center; gap: 12px; margin: 22px 0 14px; color: var(--subtle); font-size: 12px; font-weight: 600; }
 .acc-divider::before, .acc-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .demo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -637,8 +645,6 @@ button.sched-cell:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rg
 .chatw-box { width: min(380px, calc(100vw - 32px)); height: min(560px, calc(100vh - 140px)); display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-lg); transform-origin: bottom right; animation: modal-in 260ms var(--ease-out) both; }
 .chatw-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 14px 16px; color: #fff; background: linear-gradient(135deg, var(--brand-700), var(--brand-900)); }
 .chatw-head strong { display: block; font-size: 14.5px; }
-.chatw-head small { font-size: 11.5px; color: #e7d3a6; }
-.chatw-head small.is-off { color: #fecaca; }
 .chatw-avatar { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 12px; background: rgba(255,255,255,.16); }
 .chatw-x { margin-left: auto; width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 10px; color: #fff; background: rgba(255,255,255,.12); cursor: pointer; }
 .chatw-list { display: flex; flex-direction: column; gap: 8px; padding: 14px; overflow-y: auto; background: var(--surface-2); }
@@ -978,6 +984,9 @@ button.sched-cell:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rg
 .footer-grid li a { color: rgba(255,255,255,.7); }
 .footer-grid li a:hover { color: #fff; }
 .footer-bottom { border-top-color: rgba(255,255,255,.1); color: rgba(255,255,255,.5); }
+.footer-grid.has-contact { grid-template-columns: 1.3fr repeat(3, 1fr) auto; }
+@media (max-width: 760px) { .footer-grid.has-contact { grid-template-columns: 1fr 1fr; } }
+.footer-contact a { display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
 
 /* Home hero: navy stage with court lines */
 .home-hero { border-radius: var(--r-xl); border: 1px solid rgba(217,178,106,.25);
@@ -1274,7 +1283,7 @@ button.court-tile:hover { box-shadow: 0 0 0 2px var(--gold); }
 .booking-log li small { display: block; color: var(--subtle); font-size: 11.5px; margin-top: 2px; }
 
 /* Charts (components/charts.jsx). Series colours: navy #2b5797 (court) / bronze #b9852a (counter), checked for colour-blind separation. */
-.cc { --cc-y: 48px; --chart-1: #2b5797; --chart-2: #b9852a; display: grid; gap: 12px; }
+.cc { --cc-y: 48px; --chart-1: #2b5797; --chart-2: #b9852a; display: grid; gap: 12px; min-width: 0; max-width: 100%; overflow-x: auto; }
 .cc-legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-2); }
 .cc-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .cc-legend i { width: 12px; height: 12px; border-radius: 3px; }
@@ -1334,3 +1343,31 @@ button.court-tile:hover { box-shadow: 0 0 0 2px var(--gold); }
 .kpi-inline small { font-size: 11.5px; color: var(--muted); font-weight: 600; }
 .kpi-inline b { font-size: 15px; font-variant-numeric: tabular-nums; color: var(--brand-800); }
 .stat-tile strong + small { margin-top: 4px; }
+
+/* Quantity stepper and radio cards used in the shop order dialog */
+.qty-stepper { display: flex; align-items: stretch; gap: 8px; max-width: 220px; }
+.qty-stepper .control { text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+.qty-stepper button { flex: none; width: 46px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); color: var(--ink); cursor: pointer; }
+.qty-stepper button:hover:not(:disabled) { border-color: var(--brand-700); color: var(--brand-700); }
+.qty-stepper button:disabled { opacity: .45; cursor: not-allowed; }
+.choice-list { display: grid; gap: 8px; }
+.choice-list button { display: grid; gap: 2px; text-align: left; padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); color: var(--ink); cursor: pointer; font-size: 14px; }
+.choice-list button small { color: var(--muted); font-size: 12.5px; }
+.choice-list button:hover { border-color: var(--brand-500); }
+.choice-list button[aria-checked="true"] { border-color: var(--brand-700); background: var(--brand-50); box-shadow: 0 0 0 1px var(--brand-700); }
+.control[aria-invalid="true"] { border-color: #c2412d; }
+
+/* Shop: shipping quote under the delivery pin */
+.ship-quote { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; }
+.ship-quote .row-between { gap: 12px; }
+.ship-quote .row-between > span { min-width: 0; }
+.ship-quote-total { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; }
+.ship-quote-total strong { color: var(--brand-700); font-size: 16px; }
+.order-steps { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12.5px; }
+.order-steps span { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted, #6b7280); }
+.order-steps span.is-done { border-color: var(--brand-500); color: var(--brand-700); background: rgba(47,75,116,.06); }
+.order-steps span.is-stop { border-color: #e5a4a4; color: #b42318; }
+
+/* Notification panel: corner button that clears the list once everything is read */
+.notif-clear { --btn-bg: #fff; --btn-fg: #b42318; --btn-bd: #f1b8b3; }
+.notif-clear:hover:not(:disabled) { --btn-bg: #fef3f2; }

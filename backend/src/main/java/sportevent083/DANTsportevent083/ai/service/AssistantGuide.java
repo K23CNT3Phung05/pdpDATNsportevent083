@@ -41,6 +41,17 @@ final class AssistantGuide {
                 .collect(Collectors.joining("\n\n"));
     }
 
+    /** The sections next to this one for the same audience (the guide keeps related steps together), for "chi tiết hơn". */
+    List<Section> related(Section section) {
+        List<Section> same = sections.stream().filter(s -> s.audience() == section.audience()).toList();
+        int i = same.indexOf(section);
+        if (i < 0) return List.of();
+        List<Section> out = new java.util.ArrayList<>();
+        if (i + 1 < same.size()) out.add(same.get(i + 1));
+        if (i > 0) out.add(same.get(i - 1));
+        return out;
+    }
+
     /** Best section for a question (normalized text), preferring the asker's own role; null when nothing matches. */
     Section bestFor(String normalizedQuestion, UserRole role) {
         Audience mine = audienceOf(role);
@@ -176,16 +187,20 @@ final class AssistantGuide {
                                 + " lịch hoàn tất thưởng thêm " + LoyaltyService.MILESTONE_BONUS + " điểm.\n"
                                 + "• Hạng: " + tiers + ".\n"
                                 + "• Đổi điểm: " + rewards + ".\n"
-                                + "• Tài khoản mới có voucher chào mừng 30.000đ. Xem và đổi ở \"Ưu đãi & điểm thưởng\" (/rewards); chọn voucher ở bước đặt sân."),
+                                + "• Tài khoản mới có voucher chào mừng 30.000đ, chỉ dùng cho lịch đặt sân đầu tiên. Xem và đổi ở \"Ưu đãi & điểm thưởng\" (/rewards); chọn voucher ở bước đặt sân.\n"
+                                + "• Voucher do SportEvent chi trả và chỉ dùng được ở sân tham gia chương trình ưu đãi SportEvent (trang đặt sân của sân chưa tham gia sẽ ghi rõ)."),
                 s(Audience.CUSTOMER, "Giá theo khung giờ",
                         "gia san, bang gia, gia thue, gio vang, re nhat, gio re, giam gia, khuyen mai, uu dai, cao diem, thap diem, gia cuoi tuan, gia theo gio",
                         "Mỗi sân có giá gốc mỗi giờ; chủ sân đặt thêm quy tắc giảm/tăng theo khung giờ và ngày trong tuần (thường giờ sáng và trưa ngày "
                                 + "thường rẻ hơn, tối cao điểm đắt hơn). Trang đặt sân hiện giá đã tính sẵn cho từng khung giờ; dùng thêm voucher để giảm tiếp."),
                 s(Audience.CUSTOMER, "Cửa hàng và mua đồ tại sân",
-                        "cua hang, shop, mua do, mua hang, muon mua, mua vot, mua giay, ao dau, dung cu, nuoc uong, do an, giao hang, don hang, thue vot",
-                        "• \"Cửa hàng\" (/shop): mua dụng cụ, trang phục, đồ uống của các sân. Chọn nhận tại quầy của sân hoặc giao tận nơi.\n"
+                        "cua hang, shop, mua do, mua hang, muon mua, mua vot, mua giay, ao dau, dung cu, nuoc uong, do an, giao hang, don hang, thue vot, phi ship, phi giao, bao lau, huy don, van don",
+                        "• \"Cửa hàng\" (/shop): mua dụng cụ, trang phục, đồ uống của các sân. Chọn nhận tại quầy của sân hoặc giao tận nhà.\n"
                                 + "• Có thể gọi đồ uống, thuê dụng cụ kèm khi đặt sân.\n"
-                                + "• Theo dõi đơn ở Tài khoản → tab \"Đơn hàng\" (chờ xử lý → sẵn sàng tại quầy / đang giao → đã nhận)."),
+                                + "• Giao tận nhà: shop của sân tự gửi hàng. Ghim nơi nhận trên bản đồ, phí giao và ngày nhận dự kiến tính theo khoảng cách từ sân "
+                                + "(dưới 5 km 15.000đ, 1 ngày; xa hơn thì phí và số ngày tăng dần, liên tỉnh xa 45.000đ, 4–6 ngày; mỗi món thêm +3.000đ).\n"
+                                + "• Theo dõi ở Tài khoản → tab \"Đơn hàng\": Chờ shop gửi → Đã gửi hàng (kèm hãng vận chuyển, mã vận đơn hoặc SĐT shipper) → Đã nhận. "
+                                + "Bấm \"Hủy đơn\" được khi shop chưa gửi; giao không thành công thì shop hủy kèm lý do và hoàn tiền nếu bạn đã chuyển khoản."),
                 s(Audience.CUSTOMER, "Đánh giá sân và khiếu nại",
                         "danh gia, review, cham sao, nhan xet, khieu nai, phan anh, to cao",
                         "• Đánh giá: được viết sau khi lịch đã hoàn tất và đã thanh toán, ngay trong lịch đó ở \"Lịch đặt sân\" (tab Đã qua).\n"
@@ -225,10 +240,19 @@ final class AssistantGuide {
                         "Vào \"Doanh thu\": chọn Theo ngày / Theo tháng / Theo năm, bấm mũi tên để đổi kỳ; \"Từng kỳ\" hoặc \"Lũy kế\"; xem Biểu đồ hoặc Bảng; "
                                 + "lọc theo sân; \"Xuất Excel\" để tải số liệu. Bên dưới có giờ khách hay đặt, ngày trong tuần, khách quen, mặt hàng bán chạy và bảng "
                                 + "từng sân (lấp đầy, tỷ trọng, còn phải thu). Doanh thu chỉ tính khoản đã thu, theo ngày chơi; lịch hủy không tính."),
+                s(Audience.OWNER, "Phí nền tảng, voucher SportEvent và đối soát",
+                        "voucher, ma giam, chuong trinh uu dai, tham gia uu dai, tien bu, bu voucher, doi soat, sportevent bu, phi nen tang, hoa hong, chiet khau, phan tram",
+                        "• SportEvent thu phí nền tảng: một phần trăm tiền sân của lịch khách đặt qua app (lịch bạn tự nhập cho khách vãng lai không tính) "
+                                + "và một phần trăm đơn hàng shop hoàn tất (không tính phí ship). Mức phí hiện hành xem ở \"Doanh thu\" → \"Đối soát với SportEvent\".\n"
+                                + "• Bật \"Tham gia chương trình ưu đãi SportEvent\" trong form sửa sân để nhận khách dùng voucher; phần khách được giảm do SportEvent chịu.\n"
+                                + "• Cuối tháng hai khoản bù trừ cho nhau, chỉ chuyển phần chênh lệch: nếu phí lớn hơn voucher bạn quét mã QR chuyển cho SportEvent, "
+                                + "ngược lại SportEvent chuyển cho bạn. Quản trị viên xác nhận xong thì tháng đó hiện \"Đã đối soát\" và bạn nhận được thông báo."),
                 s(Audience.OWNER, "Quầy hàng và đơn quầy",
                         "quay hang, san pham, mat hang, ton kho, nhap kho, gia ban, don quay, don hang, giao hang",
                         "• \"Quầy hàng\": thêm mặt hàng (nước, đồ ăn, thuê dụng cụ...), giá, ảnh; nút \"Kho\" để nhập/xuất tồn kho.\n"
-                                + "• \"Đơn quầy\": xử lý đơn khách đặt: chuyển \"Sẵn sàng tại quầy\" hoặc \"Đang giao\", rồi \"Khách đã nhận\"; hủy đơn thì kho được hoàn."),
+                                + "• \"Đơn quầy\": đơn tại quầy chuyển \"Sẵn sàng tại quầy\" rồi \"Khách đã nhận\". Đơn giao tận nhà do shop của bạn gửi: "
+                                + "bấm \"Đã gửi hàng\", chọn hãng vận chuyển và nhập mã vận đơn (hoặc SĐT người giao nếu shop tự giao); phí ship khách đã trả theo khoảng cách. "
+                                + "Giao không thành công thì bấm \"Giao không thành công\" kèm lý do, đơn đã thu tiền thì hoàn cho khách rồi bấm \"Đã hoàn tiền\". Hủy đơn thì kho được hoàn."),
                 s(Audience.OWNER, "Cho ban tổ chức thuê sân",
                         "thue san to chuc giai, thue san, cho thue, ban to chuc, giai dau, yeu cau thue",
                         "Mục \"Thuê sân tổ chức giải\" hiện các yêu cầu ban tổ chức gửi tới sân của bạn (ngày, khung giờ, số sân). Duyệt để giữ sân cho giải, hoặc từ chối kèm lý do. "
@@ -251,10 +275,16 @@ final class AssistantGuide {
 
                 // ---------------------------------------------------------------- admins
                 s(Audience.ADMIN, "Trang quản trị",
-                        "quan tri, admin, duyet doi tac, tai khoan, khoa tai khoan, duyet san, an san, kiem duyet, an danh gia, khieu nai, van hanh",
+                        "quan tri, admin, duyet doi tac, tai khoan, khoa tai khoan, duyet san, an san, kiem duyet, an danh gia, khieu nai, van hanh, "
+                                + "thong ke, so lieu, tong quan, bao cao, nguoi dung, doi vai tro, xuat csv, toan he thong",
                         "Menu quản trị: Tổng quan (số liệu toàn hệ thống), Duyệt đối tác (yêu cầu làm chủ sân/ban tổ chức), Tài khoản (khóa/mở, đổi vai trò), "
                                 + "Sân thể thao (duyệt, tạm ẩn sân kèm lý do), Giải đấu, Kiểm duyệt đánh giá (ẩn đánh giá vi phạm, ghi lý do), Khiếu nại & báo cáo "
-                                + "(xử lý và trả lời), Vận hành (xem toàn bộ lịch đặt theo tháng, xuất CSV).")
+                                + "(xử lý và trả lời), Vận hành (xem toàn bộ lịch đặt theo tháng, xuất CSV, đối soát hàng tháng), Voucher khuyến mãi (tặng voucher theo đợt)."),
+                s(Audience.ADMIN, "Phí nền tảng và đối soát hàng tháng",
+                        "voucher, doi soat, doi soat voucher, tien voucher, chuyen tien chu san, thanh toan voucher, bu voucher, phi nen tang, hoa hong, loi nhuan, thu nhap",
+                        "Vào \"Vận hành\" → tab \"Đối soát hàng tháng\" → chọn tháng. Ô trên cùng: phí lịch đặt, phí đơn hàng, voucher SportEvent tài trợ và lợi nhuận nền tảng. "
+                                + "Bảng từng chủ sân: phí, voucher, chênh lệch và chiều chuyển tiền. Bấm \"Đối soát\" để xem mã VietQR; khi tiền đã về hoặc đã chuyển cho chủ sân "
+                                + "thì bấm xác nhận, hệ thống chặn đối soát trùng và gửi thông báo cho chủ sân. Mức phí (0–20%) và tài khoản nhận phí của SportEvent sửa ở phần \"Phí nền tảng\" bên dưới.")
         );
     }
 

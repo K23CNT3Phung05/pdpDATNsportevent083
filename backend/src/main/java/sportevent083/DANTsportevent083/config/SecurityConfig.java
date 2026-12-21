@@ -29,6 +29,7 @@ public class SecurityConfig {
     }
 
     @Bean
+    // CN: Phan quyen: API nao ai duoc goi (khach, chu san, ban to chuc, admin)
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -58,6 +59,7 @@ public class SecurityConfig {
                                 && !request.getRequestURI().startsWith("/api/")).permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/api/ai/chat", "/api/ai/status").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/payments/bank-webhook").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/sports/**",
                                 "/api/venues",
@@ -99,8 +101,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/shop/owner/**", "/api/owner/**").hasRole("OWNER")
                         .requestMatchers("/api/organizer/**").hasRole("ORGANIZER")
                         .requestMatchers(HttpMethod.PUT, "/api/tournaments/*/awards").hasRole("ORGANIZER")
-                        .requestMatchers(HttpMethod.POST, "/api/shop/products/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/shop/products/**", "/api/shop/orders/*/status").hasRole("ADMIN")
+                        // Admin only moderates the shops: reminds an owner about an item or takes it down.
+                        .requestMatchers(HttpMethod.POST, "/api/shop/products/*/warn").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/shop/products/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/shop/orders").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/venues/my-venues").hasRole("OWNER")
@@ -124,7 +126,7 @@ public class SecurityConfig {
                                 "/api/payments", "/api/payments/vnpay/create", "/api/tournaments/register", "/api/teams",
                                 "/api/shop/orders", "/api/pickups", "/api/pickups/**", "/api/loyalty/redeem",
                                 "/api/reviews/venues/*", "/api/favorites/*").hasRole("CUSTOMER")
-                        .requestMatchers(HttpMethod.PUT, "/api/teams/*", "/api/shop/orders/*/received", "/api/pickups/**").hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.PUT, "/api/teams/*", "/api/shop/orders/*/received", "/api/shop/orders/*/cancel", "/api/pickups/**").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.DELETE, "/api/teams/*", "/api/favorites/*", "/api/tournaments/registrations/*").hasRole("CUSTOMER")
                         .anyRequest().authenticated()
                 )
@@ -136,6 +138,7 @@ public class SecurityConfig {
     }
 
     @Bean
+    // CN: Ma hoa mat khau bang BCrypt
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }

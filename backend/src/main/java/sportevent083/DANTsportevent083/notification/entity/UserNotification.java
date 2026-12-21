@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import java.time.LocalDateTime;
 
+// CN: Bảng thông báo gửi tới từng người dùng
 @Entity
 @Table(name = "user_notifications")
 @Getter @Setter @NoArgsConstructor

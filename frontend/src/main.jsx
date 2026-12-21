@@ -5,6 +5,9 @@ import App from './App.jsx';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './components/ui';
 import './styles/global.css';
+import { installInputGuard } from './utils/inputGuard';
+
+installInputGuard();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

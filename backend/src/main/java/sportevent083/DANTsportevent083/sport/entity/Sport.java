@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+// CN: Bảng môn thể thao
 @Entity
 @Table(name = "sports")
 @Getter

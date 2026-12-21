@@ -34,7 +34,4 @@ public record ProductCreateRequest(
         Long venueId,
         FulfillmentType fulfillmentType
 ) {
-    public ProductCreateRequest(String name, String description, Double price, Integer stockQuantity, String imageUrl) {
-        this(name, description, price, stockQuantity, imageUrl, null, null, null, null);
-    }
 }

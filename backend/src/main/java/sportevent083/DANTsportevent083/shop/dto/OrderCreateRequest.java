@@ -25,6 +25,9 @@ public record OrderCreateRequest(
         /** True when the customer collects at the counter: no court is picked automatically. */
         Boolean pickupAtCounter,
         @Size(max = 200, message = "Ghi chú giao hàng tối đa 200 ký tự")
-        String deliveryNote
+        String deliveryNote,
+        /** Home delivery: the customer's pin on the map; shipping is priced on the distance from the shop. */
+        Double deliveryLat,
+        Double deliveryLng
 ) {
 }

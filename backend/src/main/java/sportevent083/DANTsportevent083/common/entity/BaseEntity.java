@@ -11,6 +11,7 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.LocalDateTime;
 
+// CN: Lớp cha cho các bảng: id, ngày tạo, ngày sửa
 @MappedSuperclass
 @EntityListeners(AuditingEntityListener.class)
 @Getter

@@ -7,6 +7,7 @@ import { Alert, Button, EmptyState, Field, Modal, PageLoader, Reveal, formatHour
 import ComplaintDialog from '../../components/ComplaintDialog';
 import { useAuth } from '../../context/AuthContext';
 import { http } from '../../services/http';
+import { isName, isPhone } from '../../utils/inputGuard';
 import { sportImage } from '../../utils/sportImages';
 import { GoogleMapEmbed, directionsUrl, formatKm, hasCoords, km } from '../../components/maps';
 
@@ -107,12 +108,14 @@ export default function TournamentDetailPage() {
   };
   const listed = form ? form.members.split('\n').filter((l) => l.trim()).length : 0;
 
+  // CN: Dang ky giai dau: gui doi va hang muc len /api/tournaments/register
   const submit = async (e) => {
     e.preventDefault();
-    if (!/^0\d{9,10}$/.test(form.phone.replace(/\s/g, ''))) { setError('Số điện thoại chưa đúng định dạng (10–11 số, bắt đầu bằng 0).'); return; }
+    if (!isName(form.captainName)) { setError('Tên trưởng đoàn chỉ gồm chữ cái và khoảng trắng.'); return; }
+    if (!isPhone(form.phone)) { setError('Số điện thoại chưa đúng định dạng (10–11 số, bắt đầu bằng 0).'); return; }
     setBusy(true); setError('');
     try {
-      const res = await http.post('/tournaments/register', { ...form, tournamentId: tour.id, phone: form.phone.replace(/\s/g, ''), memberCount: Math.max(Number(form.memberCount) || 1, listed) });
+      const res = await http.post('/tournaments/register', { ...form, tournamentId: tour.id, phone: form.phone.replace(/[\s.]/g, ''), memberCount: Math.max(Number(form.memberCount) || 1, listed) });
       setDone(res?.data ?? res);
       setForm(null);
       toast.success('Đã gửi đăng ký', 'Ban tổ chức sẽ duyệt và thông báo cho bạn.');
@@ -288,8 +291,8 @@ export default function TournamentDetailPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
               <Field label="Tên đội / VĐV *" htmlFor="r-team"><input id="r-team" required maxLength={150} className="control" value={form.teamName} onChange={(e) => setForm({ ...form, teamName: e.target.value })} /></Field>
               <Field label="Hạng mục" htmlFor="r-cat"><select id="r-cat" className="control" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{cats.map((c) => <option key={c}>{c}</option>)}</select></Field>
-              <Field label="Trưởng đoàn *" htmlFor="r-cap"><input id="r-cap" required maxLength={120} className="control" value={form.captainName} onChange={(e) => setForm({ ...form, captainName: e.target.value })} /></Field>
-              <Field label="Số điện thoại *" htmlFor="r-phone"><input id="r-phone" required inputMode="tel" className="control" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
+              <Field label="Trưởng đoàn *" htmlFor="r-cap"><input id="r-cap" required maxLength={120} autoComplete="name" className="control" value={form.captainName} onChange={(e) => setForm({ ...form, captainName: e.target.value })} /></Field>
+              <Field label="Số điện thoại *" htmlFor="r-phone"><input id="r-phone" required type="tel" maxLength={13} className="control" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
             </div>
             <Field label="Email liên hệ" htmlFor="r-mail"><input id="r-mail" type="email" className="control" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
             <Field label="Số thành viên (kể cả trưởng đoàn)" htmlFor="r-count" hint={listed > Number(form.memberCount) ? `Danh sách có ${listed} người, sẽ ghi nhận ${listed}.` : undefined}>

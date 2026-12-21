@@ -1,3 +1,4 @@
+// Quên mật khẩu: nhập email nhận mã 6 số, rồi đặt mật khẩu mới
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { CheckCircle2, Eye, EyeOff, KeyRound, Lock, Mail } from 'lucide-react';
@@ -77,6 +78,7 @@ export default function ForgotPasswordPage() {
     return () => window.clearTimeout(timer);
   }, [cooldown]);
 
+  // CN: Quen mat khau: xin ma dat lai mat khau
   const requestCode = async (event) => {
     event?.preventDefault();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError('Vui lòng nhập email hợp lệ.'); return; }

@@ -18,11 +18,13 @@ public class OwnerCheckInController {
 
     public record CheckInRequest(String code, Boolean collectPayment) {}
 
+    // CN: Check-in - tim lich theo ten/SDT/ma lich
     @GetMapping
     public Lookup lookup(Authentication auth, @RequestParam String code) {
         return checkInService.lookup(auth.getName(), code);
     }
 
+    // CN: Check-in - danh dau khach da den
     @PostMapping
     public BookingResponse checkIn(Authentication auth, @RequestBody CheckInRequest request) {
         return checkInService.checkIn(auth.getName(), request == null ? null : request.code(),
@@ -30,6 +32,7 @@ public class OwnerCheckInController {
     }
 
     /** Undo a check-in marked by mistake (same day, booking not completed yet). */
+    // CN: Check-in - huy check-in nham
     @DeleteMapping("/{bookingId}")
     public BookingResponse undo(Authentication auth, @PathVariable Long bookingId) {
         return checkInService.undoCheckIn(auth.getName(), bookingId);

@@ -58,6 +58,7 @@ import java.util.stream.Collectors;
  * question, open tournaments, and the asker's own bookings, points or venues. Gemini keeps to sport and SportEvent by
  * itself. Without a key, or when Gemini fails, the answer is built here from the same guide and data.
  */
+// CN: Trợ lý AI: gọi Gemini nếu có khóa, không thì trả lời theo hướng dẫn soạn sẵn (AssistantGuide) theo vai trò
 @Service
 public class GeminiAiService {
 
@@ -107,6 +108,10 @@ public class GeminiAiService {
     private static final List<String> HOW_TO_WORDS = List.of(
             "giai dau", "giai", "lam sao", "cach", "the nao", "huong dan", "mua", "dung cu", "thue vot", "huy", "coc", "check in",
             "quy tac", "khoa", "doanh thu", "them san", "sua san");
+    /** Short follow-ups that only make sense with the previous question ("chi tiết hơn", "nói rõ hơn"...). */
+    private static final List<String> FOLLOW_UP_WORDS = List.of(
+            "chi tiet", "cu the", "ro hon", "noi them", "giai thich", "them nua", "nua di", "tiep di", "tiep tuc", "la sao", "nghia la",
+            "vi du", "y la", "the con", "con gi", "sao nua", "khong hieu", "chua hieu", "huong dan them");
     /** The asker wants their own records. */
     private static final List<String> PERSONAL_WORDS = List.of(
             "lich cua toi", "lich cua minh", "toi da dat", "minh da dat", "lich sap toi", "lich hom nay", "diem cua toi", "diem cua minh",
@@ -124,8 +129,10 @@ public class GeminiAiService {
 
     @Value("${gemini.api.key:}")
     private String geminiApiKey;
-    @Value("${gemini.model:gemini-3.8-flash}")
-    private String geminiModel = "gemini-3.8-flash";
+    /** Models tried in order: fast, stable ones first, so a busy model never leaves the user waiting. */
+    static final String DEFAULT_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-flash-lite-latest";
+    @Value("${gemini.model:" + DEFAULT_MODELS + "}")
+    private String geminiModel = DEFAULT_MODELS;
     /** Full endpoint override (e.g. a proxy); empty means the official endpoint for {@link #geminiModel}. */
     @Value("${gemini.api.url:}")
     private String geminiApiUrl;
@@ -150,6 +157,7 @@ public class GeminiAiService {
         this.loyaltyService = loyaltyService;
     }
 
+    // CN: Chatbot: hoi Gemini, neu khong duoc thi tra loi du phong (huong dan + kien thuc the thao)
     public AiConsultationResponse consult(AiConsultationRequest request, String userEmail) {
         if (request == null || request.prompt() == null || request.prompt().isBlank()) {
             return new AiConsultationResponse("Bạn nhập câu hỏi để mình hỗ trợ nhé.");
@@ -159,7 +167,12 @@ public class GeminiAiService {
         Ctx ctx = context(request, question, user);
 
         AiConsultationResponse reply = askGemini(request, question, ctx);
-        if (reply == null) reply = new AiConsultationResponse(localReply(ctx), "LOCAL");
+        if (reply == null) {
+            String previous = isFollowUp(ctx.q()) ? lastTopicMessage(request) : null;
+            boolean followUp = previous != null;
+            String answer = followUp ? followUpReply(context(request, previous, user)) : localReply(ctx);
+            reply = new AiConsultationResponse(answer, "LOCAL");
+        }
         saveLog(user, question, reply.answer());
         return reply;
     }
@@ -169,7 +182,7 @@ public class GeminiAiService {
         return !key.isBlank() && !"YOUR_GEMINI_API_KEY".equalsIgnoreCase(key) && !key.contains("KEY_CUA_BAN");
     }
 
-    public String model() { return geminiModel == null || geminiModel.isBlank() ? "gemini-3.8-flash" : geminiModel.trim(); }
+    public String model() { return String.join(", ", models()); }
 
     public List<AiLog> getHistory(String userEmail) {
         User user = userRepository.findByEmailIgnoreCase(userEmail.trim())
@@ -265,27 +278,42 @@ public class GeminiAiService {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("x-goog-api-key", geminiApiKey.trim());
-        try {
-            GeminiResponse res = restTemplate.postForObject(endpoint(), new HttpEntity<>(geminiRequest(request, question, ctx), headers), GeminiResponse.class);
-            String answer = res == null ? "" : res.text();
-            if (!answer.isBlank()) return new AiConsultationResponse(answer, "GEMINI");
-            log.warn("Gemini không trả nội dung (finish/block: {}).", res == null ? "null" : reasonOf(res));
-        } catch (HttpStatusCodeException e) {
-            // 400 bad request/model, 403 wrong key, 429 quota: say which, then fall back.
-            log.warn("Gemini trả lỗi {} cho model {}: {}", e.getStatusCode().value(), model(), clip(e.getResponseBodyAsString(), 300));
-        } catch (RestClientException e) {
-            log.warn("Không gọi được Gemini ({}), dùng trả lời dự phòng.", e.getMessage());
+        // CN: Thu lan luot tung model trong danh sach: model nay qua tai/cham/het luot thi chuyen model sau
+        for (String model : models()) {
+            try {
+                GeminiResponse res = restTemplate.postForObject(endpoint(model), new HttpEntity<>(geminiRequest(request, question, ctx, model), headers), GeminiResponse.class);
+                String answer = res == null ? "" : res.text();
+                if (!answer.isBlank()) return new AiConsultationResponse(answer, "GEMINI");
+                log.warn("Gemini {} không trả nội dung (finish/block: {}).", model, res == null ? "null" : reasonOf(res));
+            } catch (HttpStatusCodeException e) {
+                // 403 wrong key: no other model will work either. 404/429/503: try the next model.
+                log.warn("Gemini trả lỗi {} cho model {}: {}", e.getStatusCode().value(), model, clip(e.getResponseBodyAsString(), 300));
+                if (e.getStatusCode().value() == 401 || e.getStatusCode().value() == 403) return null;
+            } catch (RestClientException e) {
+                log.warn("Không gọi được Gemini {} ({}), thử model khác.", model, e.getMessage());
+            }
         }
         return null;
     }
 
-    String endpoint() {
+    /** gemini.model may list several models, comma separated: the first that answers wins. */
+    List<String> models() {
+        String raw = geminiModel == null || geminiModel.isBlank() ? DEFAULT_MODELS : geminiModel;
+        List<String> list = java.util.Arrays.stream(raw.split(",")).map(String::trim).filter(s -> !s.isBlank()).distinct().toList();
+        return list.isEmpty() ? List.of(DEFAULT_MODELS.split(",")[0]) : list;
+    }
+
+    String endpoint(String model) {
         if (geminiApiUrl != null && !geminiApiUrl.isBlank()) return geminiApiUrl.trim();
-        return "https://generativelanguage.googleapis.com/v1beta/models/" + model() + ":generateContent";
+        return "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
     }
 
     /** System instruction + conversation turns, the last one carrying the live data and the question. */
     GeminiRequest geminiRequest(AiConsultationRequest request, String question, Ctx ctx) {
+        return geminiRequest(request, question, ctx, models().get(0));
+    }
+
+    GeminiRequest geminiRequest(AiConsultationRequest request, String question, Ctx ctx, String model) {
         List<GeminiRequest.Content> turns = new ArrayList<>();
         if (request.history() != null) {
             List<AiConsultationRequest.ChatHistoryItem> recent = request.history().stream()
@@ -304,7 +332,7 @@ public class GeminiAiService {
             if (!turns.isEmpty() && turns.get(turns.size() - 1).role().equals("user")) turns.remove(turns.size() - 1);
         }
         turns.add(GeminiRequest.Content.of("user", liveData(ctx) + "\n\nCÂU HỎI: " + question));
-        GeminiRequest.ThinkingConfig thinking = model().startsWith("gemini-3") ? new GeminiRequest.ThinkingConfig("low") : null;
+        GeminiRequest.ThinkingConfig thinking = model.startsWith("gemini-3") && !model.contains("lite") ? new GeminiRequest.ThinkingConfig("low") : null;
         return new GeminiRequest(GeminiRequest.Content.of(null, systemInstruction(ctx.role())), turns,
                 new GeminiRequest.GenerationConfig(2048, thinking));
     }
@@ -318,10 +346,15 @@ public class GeminiAiService {
                 - Trả lời mọi câu hỏi về: cách dùng SportEvent (theo HƯỚNG DẪN bên dưới), sân, giá, lịch đặt, giải đấu, và kiến thức thể thao nói chung
                   (luật chơi, kỹ thuật, chiến thuật, tập luyện, khởi động, phòng chấn thương, dinh dưỡng cơ bản, chọn dụng cụ).
                 - Câu hỏi ngoài thể thao và SportEvent (chính trị, lập trình, bài tập ở trường, tài chính, chuyện riêng...): từ chối lịch sự trong 1-2 câu và gợi ý một câu hỏi phù hợp.
+                - Về kiến thức thể thao, trả lời như một huấn luyện viên có chuyên môn: nêu đúng số liệu luật hiện hành (điểm, thời gian, kích thước),
+                  hướng dẫn kỹ thuật theo từng bước, chỉ ra lỗi hay gặp, và điều chỉnh theo trình độ người hỏi (mới chơi hay đã chơi lâu).
                 - Chấn thương nặng hoặc vấn đề sức khỏe: khuyên gặp bác sĩ, không chẩn đoán.
 
                 CÁCH TRẢ LỜI
                 - Tiếng Việt, thân thiện, đi thẳng vào việc. Hướng dẫn thao tác thì ghi từng bước, gọi đúng tên menu/nút như trong HƯỚNG DẪN.
+                - Trò chuyện tự nhiên như người thật: hiểu ý theo cả cuộc hội thoại (câu ngắn như "còn sân 7 thì sao", "chi tiết hơn" là nối tiếp câu trước),
+                  diễn đạt bằng lời của mình thay vì chép nguyên văn HƯỚNG DẪN, không lặp lại câu đã trả lời. Câu hỏi mơ hồ thì hỏi lại một câu ngắn để làm rõ.
+                - Chỉ chào ở câu trả lời đầu tiên của cuộc trò chuyện; các câu sau đi thẳng vào nội dung. Không tự xưng "huấn luyện viên" hay nói "với tư cách là...".
                 - Ưu tiên phần hướng dẫn dành cho vai trò của người hỏi; nếu họ hỏi việc của vai trò khác thì nói rõ việc đó do ai làm.
                 - Dùng DỮ LIỆU đi kèm câu hỏi cho các thông tin cụ thể (sân, giá, giải, lịch của người hỏi). Tuyệt đối không bịa tên sân, giá, giờ trống,
                   khuyến mãi, số điện thoại hay trạng thái lịch. Không có trong dữ liệu thì nói chưa có và chỉ chỗ xem trên web.
@@ -453,6 +486,10 @@ public class GeminiAiService {
             String mine = personalData(ctx.user());
             if (!mine.isBlank()) return "Thông tin của bạn:\n" + mine.replace("- ", "• ").replace("  + ", "   – ");
         }
+        String sports = sportsReply(ctx);
+        if (sports != null) return sports;
+        AssistantGuide.Section onPage = pageSection(ctx);
+        if (onPage != null) return "Trang bạn đang mở – " + onPage.title() + ":\n" + onPage.text();
         if (wantsVenues(q, ctx.query())) return ctx.query().near() && !ctx.located() && ctx.query().sportKey() == null && ctx.query().province() == null
                 ? "Để tìm sân gần bạn, hãy cho phép trình duyệt dùng vị trí (biểu tượng ổ khóa cạnh địa chỉ trang → Vị trí → Cho phép), rồi hỏi lại "
                 + "\"sân gần tôi\". Hoặc ghi kèm môn và tỉnh/thành, ví dụ \"sân pickleball ở Cần Thơ\"."
@@ -463,13 +500,117 @@ public class GeminiAiService {
             if (section.title().startsWith("Đăng ký giải")) text += openTournamentList();
             return text;
         }
-        if (any(q, KNOWLEDGE_WORDS.toArray(String[]::new))) {
-            return "Câu hỏi về luật chơi, kỹ thuật hay tập luyện được Google Gemini trả lời, nhưng máy chủ chưa bật Gemini (thiếu GEMINI_API_KEY). "
-                    + "Mình vẫn hướng dẫn được cách tìm sân, đặt sân, hủy lịch, check-in, điểm thưởng và giải đấu.";
-        }
+        if (any(q, KNOWLEDGE_WORDS.toArray(String[]::new))) return askWhichSport();
         if (DOMAIN_WORDS.stream().anyMatch(w -> hasWord(q, w)) || !ctx.query().isEmpty()) return venueReply(ctx);
+        AssistantGuide.Audience audience = AssistantGuide.audienceOf(role);
+        if (audience == AssistantGuide.Audience.OWNER || audience == AssistantGuide.Audience.ORGANIZER || audience == AssistantGuide.Audience.ADMIN) {
+            return "Xin lỗi, mình chỉ hỗ trợ các câu hỏi về SportEvent. " + roleHelp(ctx).replaceFirst("^Mình chưa rõ bạn cần gì\\. ", "");
+        }
         return "Xin lỗi, mình chỉ hỗ trợ các câu hỏi về thể thao và cách dùng SportEvent: tìm và đặt sân, giá, hủy lịch, check-in, "
                 + "ghép kèo, điểm thưởng, giải đấu, cửa hàng. Bạn thử hỏi \"sân bóng đá gần tôi\" hoặc \"cách hủy lịch\" nhé.";
+    }
+
+    /** "Chi tiết hơn" and the like: a question too short to stand on its own. */
+    static boolean isFollowUp(String q) {
+        return q.split(" ").length <= 7 && FOLLOW_UP_WORDS.stream().anyMatch(w -> hasWord(q, w));
+    }
+
+    /** Answer a follow-up from the previous question: the full guide section, or more courts, instead of "I only help with...". */
+    String followUpReply(Ctx previous) {
+        SportKnowledge.Topic topic = SportKnowledge.topicOf(previous.q());
+        String sport = sportOf(previous);
+        if (topic != null && !any(previous.q(), PLATFORM_WORDS.toArray(String[]::new)) && SportKnowledge.covers(sport)) {
+            return SportKnowledge.full(sport, SPORT_NAMES.get(sport), topic)
+                    + "\n\nMuốn tìm sân " + SPORT_NAMES.get(sport) + " để tập, bạn hỏi \"sân " + SPORT_NAMES.get(sport) + " gần tôi\".";
+        }
+        AssistantGuide.Section section = wantsVenues(previous.q(), previous.query()) ? null : guide().bestFor(previous.q(), previous.role());
+        if (section != null) {
+            String text = section.text();
+            if (section.title().startsWith("Đăng ký giải")) text += openTournamentList();
+            StringBuilder sb = new StringBuilder("Cụ thể về \"" + section.title() + "\":\n" + text);
+            List<AssistantGuide.Section> more = guide().related(section);
+            if (!more.isEmpty()) sb.append("\n\nLiên quan:");
+            for (AssistantGuide.Section s : more) sb.append("\n\n").append(s.title()).append(":\n").append(s.text());
+            return sb.append("\n\nBạn còn vướng ở bước nào thì hỏi riêng bước đó, mình chỉ tiếp.").toString();
+        }
+        String answer = localReply(previous);
+        if (answer.startsWith("Xin lỗi")) return roleHelp(previous);
+        return answer;
+    }
+
+    /** Words that make a question about using SportEvent rather than about the sport itself. */
+    private static final List<String> PLATFORM_WORDS = List.of(
+            "dat san", "dat lich", "thue san", "o dau", "tren sportevent", "cua hang", "shop", "quay hang", "voucher", "diem thuong", "gia san",
+            "bao nhieu tien", "huy", "coc", "hoan tien", "check in", "doanh thu", "dang ky giai", "le phi", "ghep keo", "giai cua toi");
+    /** Terms that name one sport on their own ("việt vị" is football). */
+    private static final Map<String, String> SPORT_HINTS = Map.ofEntries(
+            Map.entry("viet vi", "football"), Map.entry("the vang", "football"), Map.entry("the do", "football"), Map.entry("phat den", "football"),
+            Map.entry("sut bong", "football"), Map.entry("cach sut", "football"), Map.entry("cach da", "football"), Map.entry("giay da bong", "football"),
+            Map.entry("dap cau", "badminton"), Map.entry("qua cau", "badminton"), Map.entry("cau nao", "badminton"),
+            Map.entry("kitchen", "pickleball"), Map.entry("dink", "pickleball"), Map.entry("deuce", "tennis"), Map.entry("tennis elbow", "tennis"),
+            Map.entry("nem ro", "basketball"), Map.entry("bi 8", "billiards"), Map.entry("bi 9", "billiards"), Map.entry("cach co", "billiards"),
+            Map.entry("ra co", "billiards"), Map.entry("par", "golf"), Map.entry("handicap", "golf"), Map.entry("cach boi", "swimming"),
+            Map.entry("boi ech", "swimming"), Map.entry("boi sai", "swimming"), Map.entry("kinh boi", "swimming"), Map.entry("tho khi boi", "swimming"),
+            Map.entry("giay chay", "running"), Map.entry("cach chay", "running"));
+    /** What "trang này dùng thế nào" means on each page, as a guide question. Most specific path first. */
+    private static final List<Map.Entry<String, String>> PAGE_TOPICS = List.of(
+            Map.entry("/owner/revenue", "doanh thu"), Map.entry("/owner/bookings", "lich dat"), Map.entry("/owner/schedule", "lich dat"),
+            Map.entry("/owner/check-in", "check in"), Map.entry("/owner/venues", "them san"), Map.entry("/owner/products", "quay hang"),
+            Map.entry("/owner/orders", "don quay"), Map.entry("/owner/rentals", "thue san to chuc giai"), Map.entry("/owner/feedback", "tra loi danh gia"),
+            Map.entry("/owner/reviews", "tra loi danh gia"), Map.entry("/owner/profile", "ho so kinh doanh"), Map.entry("/owner", "kenh chu san"),
+            Map.entry("/admin", "quan tri"), Map.entry("/organizer", "tao giai"), Map.entry("/rewards", "diem thuong"),
+            Map.entry("/venues/", "dat san"), Map.entry("/venues", "tim san"), Map.entry("/tournaments", "dang ky giai"), Map.entry("/shop", "cua hang"),
+            Map.entry("/ghep-keo", "ghep keo"), Map.entry("/my-bookings", "huy lich"), Map.entry("/partner", "doi tac"),
+            Map.entry("/login", "dang nhap"), Map.entry("/register", "dang ky"), Map.entry("/profile", "tai khoan"));
+
+    private String sportOf(Ctx ctx) {
+        if (ctx.query().sportKey() != null) return ctx.query().sportKey();
+        for (Map.Entry<String, String> e : SPORT_HINTS.entrySet()) if (hasWord(ctx.q(), e.getKey())) return e.getValue();
+        return null;
+    }
+
+    /** Rules, technique, tactics, gear and health questions, answered from {@link SportKnowledge}. */
+    String sportsReply(Ctx ctx) {
+        String q = ctx.q();
+        SportKnowledge.Topic topic = SportKnowledge.topicOf(q);
+        if (topic == null || any(q, PLATFORM_WORDS.toArray(String[]::new))) return null;
+        String sport = sportOf(ctx);
+        String name = sport == null ? null : SPORT_NAMES.get(sport);
+        if (topic == SportKnowledge.Topic.HEALTH) {
+            return SportKnowledge.answer(sport, name, topic) + "\n\nHỏi thêm được: luật, kỹ thuật, chiến thuật, cách chọn dụng cụ của từng môn"
+                    + (name != null ? ", ví dụ \"kỹ thuật " + name + "\"." : ".");
+        }
+        if (!SportKnowledge.covers(sport)) return guide().bestFor(q, ctx.role()) != null ? null : askWhichSport();
+        return SportKnowledge.answer(sport, name, topic) + "\n\nGõ \"chi tiết hơn\" để xem thêm luật, kỹ thuật, chiến thuật và dụng cụ " + name + ".";
+    }
+
+    private static String askWhichSport() {
+        return "Bạn hỏi về môn nào? Mình trả lời được luật chơi, kỹ thuật, chiến thuật và cách chọn dụng cụ cho: "
+                + String.join(", ", List.of("bóng đá (sân 5, 7, 11, futsal)", "cầu lông", "pickleball", "tennis", "bóng chuyền", "bóng rổ", "bóng bàn",
+                "bơi lội", "bi-a", "golf", "chạy bộ")) + "; cùng cách khởi động, xử lý chấn thương và dinh dưỡng khi chơi thể thao.\n"
+                + "Ví dụ: \"luật pickleball\", \"cách đập cầu\", \"chọn giày đá sân cỏ nhân tạo\", \"bị lật cổ chân phải làm gì\".";
+    }
+
+    /** "Trang này dùng thế nào": answer from the page the asker has open. */
+    AssistantGuide.Section pageSection(Ctx ctx) {
+        if (ctx.page() == null || !any(ctx.q(), "trang nay", "man hinh nay", "muc nay", "tab nay", "o day", "cho nay")) return null;
+        String page = ctx.page().toLowerCase(Locale.ROOT);
+        for (Map.Entry<String, String> e : PAGE_TOPICS) {
+            if (page.startsWith(e.getKey())) return guide().bestFor(e.getValue(), ctx.role());
+        }
+        return null;
+    }
+
+    /** When nothing matched: what this asker can ask, by role. */
+    private String roleHelp(Ctx ctx) {
+        return switch (AssistantGuide.audienceOf(ctx.role())) {
+            case OWNER -> "Mình chưa rõ bạn cần gì. Với Kênh chủ sân, bạn có thể hỏi: \"cách xác nhận cọc\", \"đặt hộ khách\", \"khóa giờ bảo trì\", "
+                    + "\"giá theo khung giờ\", \"check-in khách\", \"xem doanh thu\", \"tiền voucher SportEvent bù\", hoặc \"hôm nay sân có mấy lịch\".";
+            case ORGANIZER -> "Mình chưa rõ bạn cần gì. Bạn có thể hỏi: \"tạo giải\", \"duyệt đội\", \"lệ phí\", \"tạo trận và nhập tỉ số\", \"thuê sân cho giải\".";
+            case ADMIN -> "Mình chưa rõ bạn cần gì. Với trang quản trị, bạn có thể hỏi: \"duyệt đối tác\", \"khóa tài khoản\", \"ẩn sân vi phạm\", "
+                    + "\"kiểm duyệt đánh giá\", \"xử lý khiếu nại\", \"đối soát voucher\".\n\n" + guide().bestFor("quan tri", ctx.role()).text();
+            default -> "Mình chưa rõ bạn cần gì. Bạn thử hỏi: \"sân cầu lông gần tôi\", \"cách đặt sân\", \"cách hủy lịch\", \"đổi điểm lấy voucher\", \"đăng ký giải\".";
+        };
     }
 
     private String greeting(Ctx ctx) {
@@ -478,7 +619,7 @@ public class GeminiAiService {
             case OWNER -> hello + "Mình hướng dẫn bạn dùng Kênh chủ sân: xác nhận lịch, khóa giờ, đặt hộ, check-in khách, giá theo khung giờ, "
                     + "nhận cọc VietQR, quầy hàng và xem doanh thu. Bạn cũng có thể hỏi \"hôm nay sân có mấy lịch\".";
             case ORGANIZER -> hello + "Mình hướng dẫn bạn tạo giải, duyệt đội, thu lệ phí, xếp lịch thi đấu, nhập kết quả và thuê sân cho giải.";
-            case ADMIN -> hello + "Mình hướng dẫn các mục quản trị: duyệt đối tác, tài khoản, sân, giải đấu, kiểm duyệt đánh giá và khiếu nại.";
+            case ADMIN -> hello + "Mình hướng dẫn các mục quản trị: duyệt đối tác, tài khoản, sân, giải đấu, kiểm duyệt đánh giá, khiếu nại và đối soát voucher.";
             default -> hello + "Hiện có " + ctx.venues().size() + " sân đang nhận đặt ở " + provinceCount(ctx.venues()) + " tỉnh/thành. Bạn có thể hỏi:\n"
                     + "• \"Sân cầu lông gần tôi\" hoặc \"sân bóng đá ở Đà Nẵng dưới 300k\"\n"
                     + "• Cách đặt sân, đặt cọc VietQR, hủy lịch, check-in\n"
@@ -573,6 +714,20 @@ public class GeminiAiService {
         for (int i = items.size() - 1; i >= 0; i--) {
             var it = items.get(i);
             if (it != null && "user".equalsIgnoreCase(it.role()) && it.text() != null && !it.text().isBlank()) return it.text();
+        }
+        return null;
+    }
+
+    /** The last earlier question that stands on its own (skips the current text and other follow-ups). */
+    private static String lastTopicMessage(AiConsultationRequest request) {
+        if (request.history() == null) return null;
+        String current = SportKeys.normalize(request.prompt());
+        List<AiConsultationRequest.ChatHistoryItem> items = request.history();
+        for (int i = items.size() - 1; i >= 0; i--) {
+            var it = items.get(i);
+            if (it == null || !"user".equalsIgnoreCase(it.role()) || it.text() == null || it.text().isBlank()) continue;
+            String q = SportKeys.normalize(it.text());
+            if (!q.equals(current) && !isFollowUp(q)) return it.text();
         }
         return null;
     }

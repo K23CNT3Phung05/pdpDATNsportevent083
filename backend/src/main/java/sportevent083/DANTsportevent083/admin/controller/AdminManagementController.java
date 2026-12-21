@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+// CN: API trang Vận hành của admin: lịch đặt toàn hệ thống, thanh toán, môn thể thao, tin tức, cửa hàng
 @RestController
 @RequestMapping("/api/admin")
 public class AdminManagementController {
@@ -33,11 +34,13 @@ public class AdminManagementController {
         this.venueRepository = venueRepository;
     }
 
+    // CN: Admin - xem nhat ky hoat dong he thong
     @GetMapping("/logs")
     public ResponseEntity<List<AdminLog>> getAdminLogs() {
         return ResponseEntity.ok(adminLogRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")));
     }
 
+    // CN: Admin - xem toan bo lich dat theo thang (tab Van hanh)
     @GetMapping("/bookings")
     public ResponseEntity<List<BookingResponse>> getAllBookings() {
         Map<Long, Venue> venueMap = venueRepository.findAll().stream()

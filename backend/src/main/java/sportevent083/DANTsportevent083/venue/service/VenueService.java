@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+// CN: Nghiệp vụ sân: tìm kiếm, khung giờ trống, chủ sân quản lý sân
 @Service
 public class VenueService {
 
@@ -101,10 +102,7 @@ public class VenueService {
     }
 
     private static String cleanPhone(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        String p = raw.replaceAll("[\\s.()-]", "");
-        if (!p.matches("\\+?\\d{8,15}")) throw new IllegalArgumentException("Số điện thoại liên hệ không hợp lệ.");
-        return p;
+        return sportevent083.DANTsportevent083.common.service.InputRules.phone(raw, "Số điện thoại liên hệ của sân");
     }
 
     /** A deposit needs somewhere to receive it: the owner's bank account must be set first. */
@@ -136,6 +134,7 @@ public class VenueService {
     }
 
     @Transactional
+    // CN: Xu ly chu san them san moi (cho admin duyet)
     public VenueResponse createVenue(String ownerEmail, VenueCreateRequest request) {
         User owner = userRepository.findByEmailIgnoreCase(ownerEmail.trim())
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản chủ sân."));
@@ -207,6 +206,7 @@ public class VenueService {
     }
 
     @Transactional
+    // CN: Xu ly chu san sua san
     public VenueResponse updateVenue(Long venueId, String ownerEmail, VenueUpdateRequest request) {
         User owner = userRepository.findByEmailIgnoreCase(ownerEmail.trim())
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản."));

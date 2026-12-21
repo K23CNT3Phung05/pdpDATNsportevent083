@@ -7,6 +7,7 @@ import lombok.Setter;
 
 import java.time.LocalDateTime;
 
+// CN: Bảng sân yêu thích của khách
 @Entity
 @Table(name = "venue_favorites", uniqueConstraints = @UniqueConstraint(name = "uk_venue_favorite_user_venue", columnNames = {"user_id", "venue_id"}), indexes = @Index(name = "idx_venue_favorites_user", columnList = "user_id, created_at"))
 @Getter

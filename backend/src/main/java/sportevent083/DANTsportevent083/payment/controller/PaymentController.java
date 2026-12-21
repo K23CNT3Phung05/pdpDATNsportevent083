@@ -12,6 +12,7 @@ import sportevent083.DANTsportevent083.payment.service.PaymentService;
 
 import java.util.List;
 
+// CN: API thanh toán: lịch sử thanh toán của tôi, cổng VNPay (chỉ chạy khi đã cấu hình)
 @RestController
 @RequestMapping("/api/payments")
 public class PaymentController {
@@ -28,12 +29,14 @@ public class PaymentController {
     /* ------------------------------------------------------------------ VNPay */
 
     /** Whether the web should offer "Pay with VNPay". */
+    // CN: Thanh toan VNPay - kiem tra da cau hinh chua
     @GetMapping("/vnpay/status")
     public ResponseEntity<java.util.Map<String, Object>> vnPayStatus() {
         return ResponseEntity.ok(java.util.Map.of("enabled", vnPayService.enabled()));
     }
 
     /** Customer: signed VNPay URL for what the booking owes now. Body: {"bookingId": 1}. */
+    // CN: Thanh toan VNPay - tao link thanh toan
     @PostMapping("/vnpay/create")
     public ResponseEntity<java.util.Map<String, String>> vnPayCreate(Authentication authentication,
                                                                     @RequestBody java.util.Map<String, Long> body,
@@ -47,6 +50,7 @@ public class PaymentController {
     }
 
     /** Browser comes back from VNPay: the web passes the query string on to be checked and recorded. */
+    // CN: Thanh toan VNPay - nhan ket qua khi khach quay lai
     @GetMapping("/vnpay/return")
     public ResponseEntity<sportevent083.DANTsportevent083.payment.service.VnPayService.Outcome> vnPayReturn(
             @RequestParam java.util.Map<String, String> params) {
@@ -59,6 +63,7 @@ public class PaymentController {
     }
 
     /** VNPay server-to-server notification. Answers in VNPay's format: RspCode 00 = recorded or already recorded. */
+    // CN: Thanh toan VNPay - IPN VNPay goi ve xac nhan
     @GetMapping("/vnpay/ipn")
     public ResponseEntity<java.util.Map<String, String>> vnPayIpn(@RequestParam java.util.Map<String, String> params) {
         try {
@@ -74,6 +79,7 @@ public class PaymentController {
         }
     }
 
+    // CN: Ghi nhan thanh toan
     @PostMapping
     public ResponseEntity<PaymentResponse> createPayment(
             Authentication authentication,
@@ -83,6 +89,7 @@ public class PaymentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    // CN: Lich su thanh toan cua toi
     @GetMapping("/my-payments")
     public ResponseEntity<List<PaymentResponse>> getMyPayments(Authentication authentication) {
         String email = requireAuthenticatedUser(authentication);
@@ -90,6 +97,7 @@ public class PaymentController {
         return ResponseEntity.ok(payments);
     }
 
+    // CN: Chi tiet mot thanh toan
     @GetMapping("/{id}")
     public ResponseEntity<PaymentResponse> getPaymentById(Authentication authentication, @PathVariable Long id) {
         String email = requireAuthenticatedUser(authentication);

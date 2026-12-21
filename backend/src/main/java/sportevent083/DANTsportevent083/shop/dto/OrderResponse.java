@@ -32,13 +32,25 @@ public record OrderResponse(
         java.time.LocalDate serveDate,
         Long servedBookingId,
         String customerName,
-        String deliveryNote
+        String deliveryNote,
+        /** When the customer said the transfer was made; the shop then checks its account. */
+        java.time.LocalDateTime transferClaimedAt,
+        /** Home delivery: carrier, waybill or shipper phone, when it left the shop, and why a shop cancelled. */
+        String carrier,
+        String trackingCode,
+        java.time.LocalDateTime shippedAt,
+        String cancelReason,
+        /** Home delivery: shipping fee included in totalAmount, and the days the customer can expect it. */
+        Double shippingFee,
+        java.time.LocalDate expectedFrom,
+        java.time.LocalDate expectedTo,
+        Double distanceKm
 ) {
     /** Same order, with where and when to serve it filled in. */
     public OrderResponse withServe(String court, String slot, java.time.LocalDate date, String customer) {
         return new OrderResponse(id, orderCode, userId, productId, bookingId, productName, quantity, unitPrice, totalAmount, status,
                 fulfillmentType, venueId, venueName, shippingAddress, phone, paymentMethod, paymentStatus, createdAt,
-                court, slot, date, servedBookingId, customerName != null ? customerName : customer, deliveryNote);
+                court, slot, date, servedBookingId, customerName != null ? customerName : customer, deliveryNote, transferClaimedAt, carrier, trackingCode, shippedAt, cancelReason, shippingFee, expectedFrom, expectedTo, distanceKm);
     }
 
     public static OrderResponse from(Order order) {
@@ -66,7 +78,16 @@ public record OrderResponse(
                 order.getServeDate(),
                 order.getServedBookingId(),
                 order.getCustomerName(),
-                order.getDeliveryNote()
+                order.getDeliveryNote(),
+                order.getTransferClaimedAt(),
+                order.getCarrier(),
+                order.getTrackingCode(),
+                order.getShippedAt(),
+                order.getCancelReason(),
+                order.getShippingFee(),
+                order.getExpectedFrom(),
+                order.getExpectedTo(),
+                order.getDistanceKm()
         );
     }
 }

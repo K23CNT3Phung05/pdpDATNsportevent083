@@ -1,6 +1,7 @@
+// Khung trang quản trị (admin): thanh menu bên trái, đầu trang, nội dung
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Building2, Flag, Handshake, Home, LayoutDashboard, LogOut, Menu, MessageSquareWarning, Settings2, ShieldCheck, Trophy, UserRound, UsersRound, X } from 'lucide-react';
+import { Building2, ChartColumn, Flag, Handshake, Home, LayoutDashboard, LogOut, Menu, MessageSquareWarning, Settings2, ShieldCheck, Ticket, Trophy, UserRound, UsersRound, X } from 'lucide-react';
 import { signOut as signOutSession } from '../services/http';
 import { http } from '../services/http';
 import NotificationBell from '../components/NotificationBell';
@@ -11,6 +12,8 @@ const navItems = [
   { label: 'Tổng quan', path: '/admin/dashboard', icon: LayoutDashboard },
   { label: 'Duyệt đối tác', path: '/admin/role-requests', icon: Handshake, badge: 'roleRequests' },
   { label: 'Tài khoản', path: '/admin/users', icon: UsersRound },
+  { label: 'Chủ sân & doanh thu', path: '/admin/owners', icon: ChartColumn },
+  { label: 'Voucher khuyến mãi', path: '/admin/vouchers', icon: Ticket },
   { label: 'Sân thể thao', path: '/admin/venues', icon: Building2 },
   { label: 'Giải đấu', path: '/admin/tournaments', icon: Trophy },
   { label: 'Kiểm duyệt đánh giá', path: '/admin/reviews', icon: MessageSquareWarning },

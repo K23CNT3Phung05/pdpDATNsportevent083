@@ -8,6 +8,7 @@ import lombok.Setter;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+// CN: Bảng bài viết tin tức
 @Entity
 @Table(name = "news_articles")
 @Getter

@@ -8,6 +8,7 @@ import sportevent083.DANTsportevent083.notification.repository.NotificationRepos
 import sportevent083.DANTsportevent083.user.repository.UserRepository;
 import java.util.List;
 
+// CN: Tạo và đọc thông báo cho người dùng
 @Service
 public class NotificationService {
     private final NotificationRepository repository;
@@ -33,10 +34,6 @@ public class NotificationService {
         return repository.findTop50ByUserIdOrderByCreatedAtDesc(userId(email)).stream().map(NotificationResponse::from).toList();
     }
 
-    public long countUnread(String email) {
-        return repository.countByUserIdAndReadFalse(userId(email));
-    }
-
     @Transactional
     public NotificationResponse markRead(Long id, String email) {
         UserNotification n = owned(id, email);
@@ -50,6 +47,14 @@ public class NotificationService {
         unread.forEach(n -> n.setRead(true));
         repository.saveAll(unread);
         return unread.size();
+    }
+
+    /** Clears the whole list of this user's notifications. */
+    @Transactional
+    public int deleteAll(String email) {
+        List<UserNotification> mine = repository.findByUserId(userId(email));
+        repository.deleteAll(mine);
+        return mine.size();
     }
 
     @Transactional

@@ -152,11 +152,13 @@ export default function PickupPage() {
   const openAttach = (g) => { loadBookings(); setAttachId(''); setAttaching(g); };
 
   const askJoin = (g) => { if (!isAuthenticated) { needLogin(); return; } setJoin({ players: 1, message: '' }); setJoining(g); };
+  // CN: Ghep keo: xin vao keo
   const submitJoin = async () => {
     const ok = await act(() => http.post(`/pickups/${joining.id}/join`, { players: Number(join.players), message: join.message.trim() }), 'Đã gửi yêu cầu — chờ chủ kèo duyệt');
     if (ok) setJoining(null);
   };
 
+  // CN: Ghep keo: tao/sua keo
   const submitForm = async () => {
     const f = form;
     const common = {

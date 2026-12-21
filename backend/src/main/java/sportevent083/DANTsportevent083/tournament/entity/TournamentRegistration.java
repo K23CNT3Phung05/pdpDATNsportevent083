@@ -9,6 +9,7 @@ import sportevent083.DANTsportevent083.payment.entity.PaymentStatus;
 
 import java.time.LocalDateTime;
 
+// CN: Bảng đội đăng ký tham gia giải
 @Entity
 @Table(name = "tournament_registrations")
 @Getter

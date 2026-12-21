@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import sportevent083.DANTsportevent083.common.entity.BaseEntity;
 
+// CN: Bảng lưu lịch sử hỏi đáp với trợ lý AI
 @Entity
 @Table(name = "ai_logs")
 @Getter

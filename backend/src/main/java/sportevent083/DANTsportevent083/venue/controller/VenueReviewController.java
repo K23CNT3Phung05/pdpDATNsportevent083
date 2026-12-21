@@ -11,6 +11,7 @@ import sportevent083.DANTsportevent083.venue.service.VenueReviewService;
 
 import java.util.List;
 
+// CN: API đánh giá sân: khách viết, chủ sân trả lời, admin ẩn/hiện
 @RestController
 @RequestMapping("/api/reviews")
 public class VenueReviewController {
@@ -20,16 +21,19 @@ public class VenueReviewController {
         this.reviewService = reviewService;
     }
 
+    // CN: Danh gia - danh gia cua mot san
     @GetMapping("/venues/{venueId}")
     public ResponseEntity<List<VenueReviewResponse>> getVenueReviews(@PathVariable Long venueId) {
         return ResponseEntity.ok(reviewService.getVenueReviews(venueId));
     }
 
+    // CN: Danh gia - danh gia cua toi
     @GetMapping("/mine")
     public ResponseEntity<List<VenueReviewResponse>> getMyReviews(Authentication authentication) {
         return ResponseEntity.ok(reviewService.getMyReviews(requireUser(authentication)));
     }
 
+    // CN: Danh gia - khach viet danh gia sau khi choi
     @PostMapping("/venues/{venueId}")
     public ResponseEntity<VenueReviewResponse> submitReview(Authentication authentication,
             @PathVariable Long venueId, @Valid @RequestBody VenueReviewRequest request) {

@@ -1,0 +1,7 @@
+**/node_modules
+**/target
+frontend/dist
+.idea
+.git
+backend/src/main/resources/gemini-local.properties
+uploads

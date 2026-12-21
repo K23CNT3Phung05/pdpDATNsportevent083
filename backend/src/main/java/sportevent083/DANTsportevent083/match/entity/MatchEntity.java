@@ -7,6 +7,7 @@ import lombok.Setter;
 
 import java.time.LocalDateTime;
 
+// CN: Bảng trận đấu trong giải: hai đội, giờ, sân, tỉ số
 @Entity
 @Table(name = "matches")
 @Getter

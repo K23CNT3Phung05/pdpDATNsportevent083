@@ -1,3 +1,4 @@
+// Gửi yêu cầu trở thành chủ sân hoặc ban tổ chức để admin duyệt
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Building2, CheckCircle2, Clock3, FileText, Phone, ShieldCheck, Trophy, XCircle } from 'lucide-react';
@@ -10,7 +11,7 @@ const OPTIONS = [
     value: 'OWNER',
     title: 'Chủ sân',
     icon: Building2,
-    perks: ['Đăng sân, khung giờ và bảng giá', 'Nhận và xác nhận lịch đặt', 'Bán đồ uống, dụng cụ tại sân'],
+    perks: ['Đăng sân, khung giờ và bảng giá', 'Nhận và xác nhận lịch đặt', 'Bán đồ uống, dụng cụ tại sân', 'Phí nền tảng tính theo % lịch khách đặt qua app và đơn shop, khách vãng lai bạn tự nhập không tính phí'],
     orgLabel: 'Tên cơ sở sân',
     orgPlaceholder: 'VD: Cụm sân Pickleball Ánh Dương',
   },
@@ -59,6 +60,7 @@ export default function PartnerRequestPage() {
   const option = OPTIONS.find((o) => o.value === requestedRole);
   const update = (key) => (event) => { setForm((f) => ({ ...f, [key]: event.target.value })); setError(''); };
 
+  // CN: Gui yeu cau lam doi tac (chu san / ban to chuc)
   const submit = async (event) => {
     event.preventDefault();
     if (!form.organizationName.trim() || !form.reason.trim()) { setError('Vui lòng nhập tên đơn vị và lý do đăng ký.'); return; }
@@ -135,7 +137,7 @@ export default function PartnerRequestPage() {
                 <input id="addr" className="control" placeholder="Số nhà, đường, phường, tỉnh/thành" value={form.organizationAddress} onChange={update('organizationAddress')} />
               </Field>
               <Field label="Số điện thoại liên hệ" htmlFor="phone" hint="Mặc định dùng số trong hồ sơ">
-                <div className="control-wrap"><Phone size={17} /><input id="phone" className="control" type="tel" value={form.contactPhone} onChange={update('contactPhone')} /></div>
+                <div className="control-wrap"><Phone size={17} /><input id="phone" className="control" type="tel" maxLength={13} value={form.contactPhone} onChange={update('contactPhone')} /></div>
               </Field>
               <Field label="Giới thiệu ngắn" htmlFor="reason" hint="Quy mô, số sân hoặc kinh nghiệm tổ chức giải...">
                 <textarea id="reason" className="control" rows={4} value={form.reason} onChange={update('reason')} />

@@ -12,6 +12,7 @@ import sportevent083.DANTsportevent083.user.service.UserService;
 
 import java.util.Map;
 
+// CN: API hồ sơ cá nhân, đổi mật khẩu, tài khoản ngân hàng
 @RestController
 @RequestMapping("/api/user")
 public class UserController {
@@ -22,12 +23,14 @@ public class UserController {
         this.userService = userService;
     }
 
+    // CN: Ho so - xem thong tin cua toi
     @GetMapping("/me")
     public ResponseEntity<UserResponse> getMyProfile(Authentication authentication) {
         String email = requireAuthenticatedUser(authentication);
         return ResponseEntity.ok(userService.getMyProfile(email));
     }
 
+    // CN: Ho so - cap nhat thong tin
     @PutMapping("/me")
     public ResponseEntity<UserResponse> updateMyProfile(
             Authentication authentication,
@@ -36,6 +39,7 @@ public class UserController {
         return ResponseEntity.ok(userService.updateMyProfile(email, request));
     }
 
+    // CN: Doi mat khau
     @PutMapping("/change-password")
     public ResponseEntity<Map<String, String>> changePassword(
             Authentication authentication,
@@ -49,6 +53,7 @@ public class UserController {
      * Bank account deposits are paid into (owners, organizers). Body: {bankBin, accountNo, accountName};
      * all three empty removes the account (venues then stop asking for a deposit).
      */
+    // CN: Chu san - cap nhat tai khoan ngan hang nhan coc
     @PutMapping("/bank-account")
     public ResponseEntity<UserResponse> updateBankAccount(Authentication authentication, @RequestBody Map<String, String> body) {
         String email = requireAuthenticatedUser(authentication);

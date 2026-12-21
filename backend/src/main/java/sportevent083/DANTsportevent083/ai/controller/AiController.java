@@ -25,6 +25,7 @@ public class AiController {
         this.geminiAiService = geminiAiService;
     }
 
+    // CN: Chatbot - kiem tra da bat Gemini chua
     @GetMapping("/status")
     public ResponseEntity<Map<String, Object>> getChatStatus() {
         boolean gemini = geminiAiService.isGeminiConfigured();
@@ -36,6 +37,7 @@ public class AiController {
         ));
     }
 
+    // CN: Chatbot - nhan cau hoi va tra loi (Gemini hoac tra loi du phong)
     @PostMapping("/chat")
     public ResponseEntity<ApiResponse<AiConsultationResponse>> chat(Authentication authentication, @Valid @RequestBody AiConsultationRequest request) {
         AiConsultationResponse response = geminiAiService.consult(request, signedIn(authentication) ? authentication.getName() : null);
@@ -43,6 +45,7 @@ public class AiController {
                 "GEMINI".equals(response.provider()) ? "Gemini đã trả lời" : "Trợ lý dự phòng đã trả lời", response));
     }
 
+    // CN: Chatbot - lich su chat cua nguoi dung
     @GetMapping("/history")
     public ResponseEntity<List<AiLog>> getHistory(Authentication authentication) {
         if (!signedIn(authentication)) throw new AuthenticationCredentialsNotFoundException("Bạn cần đăng nhập để xem lịch sử chat.");

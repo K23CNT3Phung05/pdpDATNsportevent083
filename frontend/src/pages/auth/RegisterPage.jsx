@@ -1,3 +1,4 @@
+// Đăng ký tài khoản khách hàng (vai trò đối tác do admin cấp sau)
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail, Phone, UserRound } from 'lucide-react';
@@ -6,15 +7,16 @@ import GoogleSignIn from '../../components/GoogleSignIn';
 import { Alert, Button, Field, useToast } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { http } from '../../services/http';
+import { isName, isPhone } from '../../utils/inputGuard';
 
-const PHONE_RE = /^[0-9+() .-]{8,20}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function validate(form) {
   const errors = {};
   if (!form.fullName.trim()) errors.fullName = 'Vui lòng nhập họ tên.';
+  else if (!isName(form.fullName)) errors.fullName = 'Họ tên chỉ gồm chữ cái và khoảng trắng.';
   if (!EMAIL_RE.test(form.email.trim())) errors.email = 'Email không hợp lệ.';
-  if (form.phone && !PHONE_RE.test(form.phone.trim())) errors.phone = 'Số điện thoại không hợp lệ.';
+  if (form.phone && !isPhone(form.phone)) errors.phone = 'Số điện thoại gồm 10–11 chữ số, bắt đầu bằng 0.';
   if (form.password.length < 6 || form.password.length > 72) errors.password = 'Mật khẩu cần từ 6 đến 72 ký tự.';
   if (form.confirm !== form.password) errors.confirm = 'Mật khẩu xác nhận chưa khớp.';
   if (!form.agree) errors.agree = 'Bạn cần đồng ý với điều khoản sử dụng.';
@@ -40,6 +42,7 @@ export default function RegisterPage() {
   };
   const blur = (key) => () => setTouched((t) => ({ ...t, [key]: true }));
 
+  // CN: Dang ky: kiem tra form roi gui len /api/auth/register
   const submit = async (event) => {
     event.preventDefault();
     setTouched((t) => ({ ...t, submit: true }));
@@ -88,7 +91,7 @@ export default function RegisterPage() {
           <Field label="Số điện thoại" htmlFor="phone" error={show('phone')} hint="Không bắt buộc">
             <div className="control-wrap">
               <Phone size={18} />
-              <input id="phone" className="control" type="tel" autoComplete="tel" placeholder="0987 654 321" value={form.phone} onChange={update('phone')} onBlur={blur('phone')} aria-invalid={Boolean(show('phone')) || undefined} />
+              <input id="phone" className="control" type="tel" maxLength={13} autoComplete="tel" placeholder="0987 654 321" value={form.phone} onChange={update('phone')} onBlur={blur('phone')} aria-invalid={Boolean(show('phone')) || undefined} />
             </div>
           </Field>
         </div>

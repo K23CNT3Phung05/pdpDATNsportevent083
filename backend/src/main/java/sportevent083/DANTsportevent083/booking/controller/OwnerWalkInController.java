@@ -19,6 +19,7 @@ public class OwnerWalkInController {
         this.bookingService = bookingService;
     }
 
+    // CN: Chu san dat ho khach goi dien/vang lai
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public BookingResponse create(Authentication auth, @RequestBody BookingService.WalkInRequest request) {
@@ -29,6 +30,7 @@ public class OwnerWalkInController {
     public record BatchRequest(Long venueId, LocalDate bookingDate, List<String> timeSlots, Integer courtNo,
                                String customerName, String customerPhone, String note, Boolean paid) { }
 
+    // CN: Chu san dat ho nhieu khung gio mot lan
     @PostMapping("/batch")
     @ResponseStatus(HttpStatus.CREATED)
     public List<BookingResponse> createMany(Authentication auth, @RequestBody BatchRequest r) {

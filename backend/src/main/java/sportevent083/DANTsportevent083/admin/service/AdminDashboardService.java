@@ -17,6 +17,7 @@ import sportevent083.DANTsportevent083.tournament.repository.TournamentRepositor
 import sportevent083.DANTsportevent083.venue.entity.VenueStatus;
 import sportevent083.DANTsportevent083.venue.repository.VenueRepository;
 
+// CN: Tính số liệu tổng quan cho admin (người dùng, sân, lịch đặt, doanh thu)
 @Service
 public class AdminDashboardService {
 

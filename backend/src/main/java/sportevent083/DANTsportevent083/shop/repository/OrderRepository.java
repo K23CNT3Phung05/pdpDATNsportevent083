@@ -11,4 +11,6 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     List<Order> findByUserId(Long userId);
     boolean existsByOrderCode(String orderCode);
     List<Order> findByBookingId(Long bookingId);
+    /** Counter orders brought to the court of this booking. */
+    List<Order> findByServedBookingId(Long servedBookingId);
 }

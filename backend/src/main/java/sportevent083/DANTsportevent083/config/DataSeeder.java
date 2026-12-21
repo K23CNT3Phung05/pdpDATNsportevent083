@@ -132,6 +132,7 @@ public class DataSeeder implements CommandLineRunner {
         if (productRepository.count() == 0) {
             seedProducts();
         }
+        seedSportCatalog();
         seedOwnerRefreshments(owner.getId());
         if (newsRepository.count() == 0) {
             seedNews();
@@ -730,6 +731,53 @@ public class DataSeeder implements CommandLineRunner {
                 "https://images.unsplash.com/photo-1528735602780-2552fd46c7af?auto=format&fit=crop&w=700&q=80", ownerId, venue.getId());
         addOwnerProduct("Chuối nạp năng lượng", "Đồ ăn", "Quầy sân", "Phần 2 quả, phù hợp dùng sau khi chơi thể thao.", 12000.0, 30,
                 "https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?auto=format&fit=crop&w=700&q=80", ownerId, venue.getId());
+        addOwnerProduct("Nước điện giải vị chanh muối", "Nước uống", "Quầy sân", "Chai 500ml, bù muối khoáng khi ra nhiều mồ hôi.", 15000.0, 40, img("photo-1622483767028-3f66f32aef97"), ownerId, venue.getId());
+        addOwnerProduct("Nước điện giải vị cam", "Nước uống", "Quầy sân", "Chai 500ml, bù nước nhanh cho trận dài.", 18000.0, 30, img("photo-1600271886742-f049cd451bba"), ownerId, venue.getId());
+        addOwnerProduct("Bình nước 1,5L cho cả đội", "Nước uống", "Quầy sân", "Bình nước suối lớn, kèm cốc giấy.", 20000.0, 20, img("photo-1548839140-29a749e1cf4d"), ownerId, venue.getId());
+        addOwnerProduct("Mì trứng xúc xích", "Đồ ăn", "Quầy sân", "Mì nước nấu tại quầy với trứng và xúc xích.", 35000.0, 20, img("photo-1569718212165-3a8278d5f624"), ownerId, venue.getId());
+        addOwnerProduct("Cơm gà nướng", "Đồ ăn", "Quầy sân", "Ức gà nướng, cơm trắng, rau; nhiều đạm, hợp ăn sau buổi đá.", 50000.0, 12, img("photo-1532550907401-a500c9a57435"), ownerId, venue.getId());
+        addOwnerProduct("Đĩa trái cây", "Đồ ăn", "Quầy sân", "Trái cây theo mùa cắt sẵn, phần cho 2 người.", 35000.0, 12, img("photo-1619566636858-adf3ef46400b"), ownerId, venue.getId());
+        addOwnerProduct("Tất bóng đá chống trơn", "Bóng đá", "Quầy sân", "Tất cổ cao, đế có hạt cao su chống trượt trong giày.", 50000.0, 30, img("photo-1606925797300-0b35e9d1794e"), ownerId, venue.getId());
+        addOwnerProduct("Băng keo thể thao quấn cổ chân", "Bóng đá", "Quầy sân", "Cuộn 3,8 cm × 10 m, cố định cổ chân trước trận.", 40000.0, 30, img("photo-1574629810360-7efbbe195018"), ownerId, venue.getId());
+    }
+
+    private static String img(String photoId) {
+        return "https://images.unsplash.com/" + photoId + "?auto=format&fit=crop&w=700&q=80";
+    }
+
+    /** Gear and accessories for every sport on SportEvent. Added by name, so running again adds only what is missing. */
+    private void seedSportCatalog() {
+        addCatalogProduct("Ống cầu lông lông vũ 12 quả", "Cầu lông", "Thành Công", "Cầu lông vũ tốc độ 77, bay ổn định, dùng cho sân trong nhà.", 260000.0, 60, img("photo-1521537634581-0dced2fee2ef"));
+        addCatalogProduct("Quấn cán vợt cầu lông (3 cái)", "Cầu lông", "Yonex", "Quấn cán mỏng, thấm mồ hôi, chống trơn tay.", 90000.0, 80, img("photo-1521537634581-0dced2fee2ef"));
+        addCatalogProduct("Cuộn dây cước cầu lông 10 m", "Cầu lông", "Yonex", "Dây cước 0,66 mm bền, trợ lực tốt, đủ căng một vợt.", 150000.0, 50, img("photo-1521537634581-0dced2fee2ef"));
+        addCatalogProduct("Vợt tennis người mới 100 inch²", "Tennis", "Wilson", "Mặt vợt rộng dễ trúng bóng, nặng khoảng 280 g, đã căng dây.", 1650000.0, 15, img("photo-1617883861744-13b534e3b928"));
+        addCatalogProduct("Hộp bóng tennis 4 quả", "Tennis", "Wilson", "Bóng có áp lực, nảy đều trên sân cứng.", 180000.0, 50, img("photo-1595435934249-5df7ed86e1c0"));
+        addCatalogProduct("Quấn cán vợt tennis (3 cái)", "Tennis", "Wilson", "Quấn cán thấm mồ hôi, cầm vợt chắc tay.", 120000.0, 50, img("photo-1617883861744-13b534e3b928"));
+        addCatalogProduct("Vợt pickleball composite người mới", "Pickleball", "Joola", "Mặt composite, nặng khoảng 230 g, dễ kiểm soát bóng.", 750000.0, 25, img("photo-1599474924187-334a4ae5bd3c"));
+        addCatalogProduct("Bộ 4 bóng pickleball ngoài trời", "Pickleball", "Joola", "Bóng 40 lỗ cứng, bền khi chơi sân ngoài trời.", 220000.0, 40, img("photo-1599474924187-334a4ae5bd3c"));
+        addCatalogProduct("Bóng đá futsal số 4", "Bóng đá", "Động Lực", "Bóng ít nảy cho sân futsal trong nhà.", 420000.0, 30, img("photo-1551958219-acbc608c6377"));
+        addCatalogProduct("Găng tay thủ môn có đệm ngón", "Bóng đá", "Động Lực", "Mút bắt bóng dày, quai dán cổ tay.", 320000.0, 25, img("photo-1574629810360-7efbbe195018"));
+        addCatalogProduct("Bọc ống đồng bóng đá (đôi)", "Bóng đá", "Động Lực", "Bảo vệ ống chân khi va chạm, kèm tất giữ.", 120000.0, 50, img("photo-1606925797300-0b35e9d1794e"));
+        addCatalogProduct("Bóng rổ da tổng hợp số 7", "Bóng rổ", "Molten", "Bám tay tốt, dùng được sân trong nhà và ngoài trời.", 650000.0, 20, img("photo-1519861531473-9200262188bf"));
+        addCatalogProduct("Bơm bóng tay kèm 2 kim", "Bóng rổ", "Molten", "Bơm hai chiều cho bóng rổ, bóng đá, bóng chuyền.", 90000.0, 60, img("photo-1546519638-68e109498ffc"));
+        addCatalogProduct("Bóng chuyền thi đấu size 5", "Bóng chuyền", "Mikasa", "Da PU mềm, đỡ đau tay khi đệm bóng.", 590000.0, 20, img("photo-1592656094267-764a45160876"));
+        addCatalogProduct("Băng bảo vệ gối bóng chuyền (đôi)", "Bóng chuyền", "Mikasa", "Đệm mút dày, bảo vệ gối khi đỡ bóng ngã người.", 180000.0, 40, img("photo-1612872087720-bb876e2e67d1"));
+        addCatalogProduct("Bộ vợt bóng bàn 2 cây kèm 3 bóng", "Bóng bàn", "Double Fish", "Cốt vợt ALL, mặt gai úp, hợp người mới tập.", 350000.0, 25, img("photo-1611251135345-18c56206b863"));
+        addCatalogProduct("Hộp bóng bàn 40+ 3 sao (6 quả)", "Bóng bàn", "Double Fish", "Bóng thi đấu đường kính 40 mm.", 120000.0, 40, img("photo-1609710228159-0fa9bd7c0827"));
+        addCatalogProduct("Kính bơi chống mờ", "Bơi lội", "Speedo", "Kính ôm mặt, chống mờ và tia UV.", 220000.0, 30, img("photo-1530549387789-4c1017266635"));
+        addCatalogProduct("Mũ bơi silicon", "Bơi lội", "Speedo", "Giữ tóc gọn, bảo vệ tóc khỏi nước clo.", 120000.0, 30, img("photo-1600965962361-9035dbfd1c50"));
+        addCatalogProduct("Găng tay bi-a 3 ngón", "Bi-a", "Peri", "Giúp cơ trượt đều trên tay cầu.", 70000.0, 40, img("photo-1575553939928-d03b21323afe"));
+        addCatalogProduct("Hộp phấn bi-a 12 viên", "Bi-a", "Peri", "Tán đầu cơ trước mỗi lượt để không trượt cơ.", 60000.0, 40, img("photo-1575553939928-d03b21323afe"));
+        addCatalogProduct("Hộp 12 bóng golf tập luyện", "Golf", "Titleist", "Bóng 2 lớp, bền, dùng cho sân tập.", 450000.0, 20, img("photo-1587174486073-ae5e5cff23aa"));
+        addCatalogProduct("Găng tay golf da tổng hợp", "Golf", "Titleist", "Găng tay trái, bám gậy, thoáng khí.", 250000.0, 25, img("photo-1535131749006-b7f58c99034b"));
+        addCatalogProduct("Giày chạy bộ đế êm", "Chạy bộ", "Nike", "Đệm gót êm, lưới thoáng khí, hợp chạy hằng ngày.", 1890000.0, 20, img("photo-1542291026-7eec264c27ff"));
+        addCatalogProduct("Mũ lưỡi trai chạy bộ thoáng khí", "Chạy bộ", "Nike", "Vải nhanh khô, quai chỉnh được.", 250000.0, 40, img("photo-1588850561407-ed78c282e89b"));
+        addCatalogProduct("Bình nước giữ nhiệt thể thao 750ml", "Phụ kiện", "Lock&Lock", "Inox 2 lớp, giữ lạnh 12 giờ, nắp chống tràn.", 190000.0, 60, img("photo-1602143407151-7111542de6e8"));
+    }
+
+    private void addCatalogProduct(String name, String category, String brand, String desc, double price, int stock, String imageUrl) {
+        if (productRepository.existsByNameIgnoreCase(name)) return;
+        saveProduct(name, category, brand, desc, price, stock, imageUrl);
     }
 
     private void addOwnerProduct(String name, String category, String brand, String description, double price, int stock,

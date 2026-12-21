@@ -98,6 +98,7 @@ export default function OwnerCheckInPage() {
   useEffect(() => { const t = setInterval(() => setMins(nowMinutes()), 30000); return () => clearInterval(t); }, []);
 
   /** Mark one booking as arrived; collectPayment records the counter payment at the same time. */
+  // CN: Chu san check-in khach (quet QR / tim ma lich)
   const checkIn = useCallback(async (b, collectPayment) => {
     setBusyId(b.id); setLookupError('');
     try {

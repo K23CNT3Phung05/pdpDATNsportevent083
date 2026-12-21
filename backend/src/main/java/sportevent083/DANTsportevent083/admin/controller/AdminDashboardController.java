@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.*;
 import sportevent083.DANTsportevent083.admin.dto.DashboardStatsDTO;
 import sportevent083.DANTsportevent083.admin.service.AdminDashboardService;
 
+// CN: API trang Tổng quan của admin: số liệu toàn hệ thống
 @RestController
 @RequestMapping("/api/admin/dashboard")
 public class AdminDashboardController {
@@ -16,6 +17,7 @@ public class AdminDashboardController {
         this.dashboardService = dashboardService;
     }
 
+    // CN: Admin - thong ke tong quan toan he thong (trang Tong quan)
     @GetMapping("/stats")
     public ResponseEntity<?> getStats(@RequestParam(required = false) String role) {
         if (role != null && !role.isBlank() && !"ADMIN".equalsIgnoreCase(role.trim())) {

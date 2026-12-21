@@ -70,11 +70,13 @@ export function AuthProvider({ children }) {
     };
   }, [refreshProfile]);
 
+  // CN: Dang nhap thanh cong: luu nguoi dung vao bo nho chung cua ung dung
   const login = useCallback((authResponse) => {
     saveSession(authResponse);
     setExpired(false);
   }, []);
 
+  // CN: Dang xuat: xoa phien va goi API huy token
   const logout = useCallback(async () => {
     await serverSignOut();
   }, []);

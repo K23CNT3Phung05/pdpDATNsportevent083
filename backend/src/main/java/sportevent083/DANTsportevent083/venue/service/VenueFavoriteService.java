@@ -12,6 +12,7 @@ import sportevent083.DANTsportevent083.venue.repository.VenueRepository;
 
 import java.util.List;
 
+// CN: Nghiệp vụ sân yêu thích
 @Service
 public class VenueFavoriteService {
     private final VenueFavoriteRepository favoriteRepository;

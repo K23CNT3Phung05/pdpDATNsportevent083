@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Download, Eye, FileText, Newspaper, Package, Pencil, Plus, Search, Ticket, Trash2, Trophy, Wallet } from 'lucide-react';
-import VoucherSettlements from './VoucherSettlements';
+import PlatformSettlements from './PlatformSettlements';
 import { Alert, Button, EmptyState, Field, Modal, Skeleton, formatVnd, useToast } from '../../components/ui';
 import { http } from '../../services/http';
 import { thisMonth, today } from '../../utils/date';
 import ImagePicker from '../../components/ImagePicker';
+import ReasonField from '../../components/ReasonField';
 import { PAY_STAGE } from '../owner/ownerShared';
 
 const asList = (v) => (Array.isArray(v) ? v : Array.isArray(v?.data) ? v.data : Array.isArray(v?.content) ? v.content : []);
@@ -13,9 +14,8 @@ const BOOKING_STATUS = { PENDING: ['Chờ xác nhận', 'badge-warn'], CONFIRMED
 const PAY_STATUS = { PENDING: 'Chưa thanh toán', SUCCESS: 'Đã thanh toán', FAILED: 'Thanh toán lỗi', REFUNDED: 'Đã hoàn tiền' };
 const PAY_METHOD = { CASH: 'Tiền mặt tại sân', BANK_TRANSFER: 'Chuyển khoản', VNPAY: 'VNPAY', MOMO: 'MoMo' };
 const ORDER_STATUS = { PENDING: 'Chờ xử lý', READY_FOR_PICKUP: 'Sẵn sàng tại quầy', SHIPPING: 'Đang giao', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy' };
-const DELIVERY_NEXT = { PENDING: ['PENDING', 'SHIPPING', 'CANCELLED'], SHIPPING: ['SHIPPING', 'COMPLETED'] };
 const NEWS_CATEGORY = { TOURNAMENT: 'Giải đấu', TIPS: 'Mẹo luyện tập', COMMUNITY: 'Cộng đồng' };
-const TABS = [['bookings', 'Lịch đặt toàn hệ thống', CalendarDays], ['payments', 'Thanh toán', Wallet], ['vouchers', 'Đối soát voucher', Ticket],['sports', 'Môn thể thao', Trophy], ['shop', 'Cửa hàng hệ thống', Package], ['news', 'Tin tức', Newspaper]];
+const TABS = [['bookings', 'Lịch đặt toàn hệ thống', CalendarDays], ['payments', 'Thanh toán', Wallet], ['vouchers', 'Đối soát hàng tháng', Ticket],['sports', 'Môn thể thao', Trophy], ['shop', 'Cửa hàng các sân', Package], ['news', 'Tin tức', Newspaper]];
 const EMPTY = {
   sport: { name: '', description: '' },
   product: { name: '', category: 'Cầu lông', brand: '', price: 500000, stockQuantity: 10, description: '', imageUrl: '' },
@@ -88,7 +88,7 @@ export default function AdminManagementPage() {
         <>
           {tab === 'bookings' && <BookingsMonitor bookings={data.bookings} />}
           {tab === 'payments' && <PaymentsMonitor bookings={data.bookings} orders={data.orders} />}
-          {tab === 'vouchers' && <VoucherSettlements />}
+          {tab === 'vouchers' && <PlatformSettlements />}
 
           {tab === 'sports' && (
             <section className="card card-pad stack" style={{ '--stack-gap': '12px' }}>
@@ -109,13 +109,7 @@ export default function AdminManagementPage() {
           )}
 
           {tab === 'shop' && (
-            <ShopAdmin
-              products={data.products} orders={data.orders}
-              onAdd={() => { setError(''); setForm({ kind: 'product', values: { ...EMPTY.product } }); }}
-              onEdit={(p) => { setError(''); setForm({ kind: 'product', id: p.id, values: { name: p.name || '', category: p.category || '', brand: p.brand || '', price: p.price || 0, stockQuantity: p.stockQuantity ?? 0, description: p.description || '', imageUrl: p.imageUrl || '' } }); }}
-              onDelete={(p) => askDelete('sản phẩm', `/shop/products/${p.id}`, p.name)}
-              onOrderStatus={(o, status) => setConfirm({ title: `Chuyển đơn ${o.orderCode || o.id} sang "${ORDER_STATUS[status]}"?`, message: status === 'CANCELLED' ? 'Đơn bị hủy sẽ không thể khôi phục.' : 'Khách sẽ thấy trạng thái mới trong đơn hàng của mình.', done: 'Đã cập nhật đơn hàng', run: () => http.put(`/shop/orders/${o.id}/status`, { status }) })}
-            />
+            <ShopAdmin products={data.products} orders={data.orders} onDone={load} />
           )}
 
           {tab === 'news' && (
@@ -142,27 +136,13 @@ export default function AdminManagementPage() {
       )}
 
       <Modal open={!!form} onClose={() => setForm(null)} size="lg"
-        title={form ? `${form.id ? 'Sửa' : 'Thêm'} ${{ sport: 'môn thể thao', product: 'sản phẩm giao tận nhà', news: 'bài viết' }[form.kind]}` : ''}
+        title={form ? `${form.id ? 'Sửa' : 'Thêm'} ${{ sport: 'môn thể thao', news: 'bài viết' }[form.kind]}` : ''}
         footer={<><Button variant="ghost" onClick={() => setForm(null)}>Hủy</Button><Button loading={busy} onClick={save}>{form?.id ? 'Lưu thay đổi' : 'Thêm'}</Button></>}>
         {form && (
           <div className="stack" style={{ '--stack-gap': '12px' }}>
             {form.kind === 'sport' && <>
               <Field label="Tên môn *"><input className="control" value={form.values.name} onChange={set('name')} maxLength={80} /></Field>
               <Field label="Mô tả"><textarea className="control" rows={3} value={form.values.description} onChange={set('description')} /></Field>
-            </>}
-            {form.kind === 'product' && <>
-              <Alert tone="info">Sản phẩm của hệ thống được giao tận nhà. Đồ bán tại quầy do chủ sân tự đăng trong trang quản lý sân.</Alert>
-              <Field label="Tên sản phẩm *"><input className="control" value={form.values.name} onChange={set('name')} /></Field>
-              <div className="form-grid-2">
-                <Field label="Danh mục"><input className="control" value={form.values.category} onChange={set('category')} /></Field>
-                <Field label="Thương hiệu"><input className="control" value={form.values.brand} onChange={set('brand')} /></Field>
-                <Field label="Giá (đ) *"><input className="control" type="number" min="0" step="1000" value={form.values.price} onChange={set('price')} /></Field>
-                <Field label="Tồn kho *"><input className="control" type="number" min="0" value={form.values.stockQuantity} onChange={set('stockQuantity')} /></Field>
-              </div>
-              <Field label="Ảnh sản phẩm">
-                <ImagePicker value={form.values.imageUrl} label="ảnh sản phẩm" groups={['gear', 'drink', 'food']} onChange={(url) => setForm((f) => ({ ...f, values: { ...f.values, imageUrl: url } }))} />
-              </Field>
-              <Field label="Mô tả"><textarea className="control" rows={2} value={form.values.description} onChange={set('description')} /></Field>
             </>}
             {form.kind === 'news' && <>
               <Field label="Tiêu đề *"><input className="control" value={form.values.title} onChange={set('title')} /></Field>
@@ -350,63 +330,91 @@ function BookingsMonitor({ bookings }) {
   );
 }
 
-/** Platform shop: admin runs the home-delivery catalogue and its orders; on-site items belong to owners. */
-function ShopAdmin({ products, orders, onAdd, onEdit, onDelete, onOrderStatus }) {
-  const [scope, setScope] = useState('DELIVERY');
-  const list = products.filter((p) => (scope === 'DELIVERY' ? p.fulfillmentType !== 'ON_SITE' : p.fulfillmentType === 'ON_SITE'));
-  const delivery = orders.filter((o) => o.fulfillmentType !== 'ON_SITE').sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  const onSite = orders.length - delivery.length;
+/**
+ * Shops are run by the venue owners. The admin only moderates: looks over every item and order,
+ * reminds an owner about an item, or takes a violating item down. The owner is told why in both cases.
+ */
+// CN: Admin quan ly cua hang: xem mat hang/don, nhac nho hoac go mat hang vi pham (khong tu ban)
+function ShopAdmin({ products, orders, onDone }) {
+  const toast = useToast();
+  const [q, setQ] = useState('');
+  const [act, setAct] = useState(null); // { kind: 'warn' | 'remove', product }
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const needle = q.trim().toLowerCase();
+  const list = products.filter((p) => !needle || [p.name, p.category, p.venueName, p.brand].some((v) => String(v || '').toLowerCase().includes(needle)));
+  const sorted = [...orders].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+  const open = (kind, product) => { setAct({ kind, product }); setReason(''); };
+  const run = async () => {
+    if (act.kind === 'warn' && reason.trim().length < 5) { toast.error('Ghi rõ nội dung nhắc nhở'); return; }
+    setBusy(true);
+    try {
+      if (act.kind === 'warn') await http.post(`/shop/products/${act.product.id}/warn`, { reason: reason.trim() });
+      else await http.delete(`/shop/products/${act.product.id}?reason=${encodeURIComponent(reason.trim())}`);
+      toast.success(act.kind === 'warn' ? 'Đã gửi nhắc nhở cho chủ shop' : 'Đã gỡ mặt hàng và báo cho chủ shop');
+      setAct(null); onDone?.();
+    } catch (e) { toast.error('Không thực hiện được', e.message); } finally { setBusy(false); }
+  };
 
   return (
     <div className="stack" style={{ '--stack-gap': '16px' }}>
       <section className="card card-pad stack" style={{ '--stack-gap': '12px' }}>
-        <div className="row-between" style={{ flexWrap: 'wrap' }}>
-          <div className="segmented">
-            <button type="button" aria-pressed={scope === 'DELIVERY'} onClick={() => setScope('DELIVERY')}>Giao tận nhà (hệ thống)</button>
-            <button type="button" aria-pressed={scope === 'ON_SITE'} onClick={() => setScope('ON_SITE')}>Bán tại quầy (chủ sân)</button>
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h2 className="h3">Mặt hàng của các shop sân</h2>
+            <p className="muted" style={{ fontSize: 13 }}>Mỗi sân tự bán đồ ăn, nước và dụng cụ đúng môn của mình. Quản trị viên chỉ nhắc nhở hoặc gỡ mặt hàng sai quy định.</p>
           </div>
-          {scope === 'DELIVERY' && <Button size="sm" icon={Plus} onClick={onAdd}>Thêm sản phẩm</Button>}
+          <div className="control-wrap" style={{ width: 280, maxWidth: '100%' }}>
+            <Search size={16} /><input className="control" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tên hàng, môn, sân..." aria-label="Tìm mặt hàng" />
+          </div>
         </div>
-        {scope === 'ON_SITE' && <p className="muted" style={{ fontSize: 13 }}>Chủ sân tự quản lý đồ bán tại quầy. Admin chỉ gỡ sản phẩm vi phạm.</p>}
-        {list.length === 0 ? <EmptyState icon={Package} title="Chưa có sản phẩm" /> : list.map((p) => (
-          <div key={p.id} className="row-between" style={{ padding: '10px 0', borderTop: '1px solid var(--line)' }}>
+        {list.length === 0 ? <EmptyState icon={Package} title="Không có mặt hàng phù hợp" /> : list.map((p) => (
+          <div key={p.id} className="row-between" style={{ padding: '10px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap', gap: 10 }}>
             <div className="row" style={{ '--row-gap': '12px', minWidth: 0 }}>
               {p.imageUrl ? <img src={p.imageUrl} alt="" style={{ width: 48, height: 48, flexShrink: 0, borderRadius: 10, objectFit: 'cover' }} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : null}
               <div style={{ minWidth: 0 }}>
                 <strong>{p.name}</strong>
                 <div className="muted" style={{ fontSize: 13 }}>
-                  {[p.category, p.brand].filter(Boolean).join(' · ')} · {formatVnd(p.price)} · {Number(p.stockQuantity) > 0 ? `Còn ${p.stockQuantity}` : <span style={{ color: 'var(--danger)' }}>Hết hàng</span>}
-                  {p.venueName ? ` · ${p.venueName}` : ''}
+                  Shop {p.venueName || '—'} · {p.category} · {p.fulfillmentType === 'ON_SITE' ? 'Bán tại quầy' : 'Giao tận nhà'} · {formatVnd(p.price)} · {Number(p.stockQuantity) > 0 ? `Còn ${p.stockQuantity}` : <span style={{ color: 'var(--danger)' }}>Hết hàng</span>}
                 </div>
               </div>
             </div>
             <div className="row" style={{ '--row-gap': '6px' }}>
-              {scope === 'DELIVERY' && <Button size="sm" variant="ghost" icon={Pencil} onClick={() => onEdit(p)}>Sửa</Button>}
-              <Button size="sm" variant="ghost" icon={Trash2} onClick={() => onDelete(p)}>{scope === 'DELIVERY' ? 'Xóa' : 'Gỡ'}</Button>
+              <Button size="sm" variant="soft" onClick={() => open('warn', p)}>Nhắc nhở</Button>
+              <Button size="sm" variant="ghost" icon={Trash2} onClick={() => open('remove', p)}>Gỡ</Button>
             </div>
           </div>
         ))}
       </section>
 
       <section className="card card-pad stack" style={{ '--stack-gap': '10px' }}>
-        <div className="row-between"><h2 className="h3">Đơn giao tận nhà</h2>{onSite > 0 && <small className="muted">{onSite} đơn nhận tại quầy do chủ sân xử lý</small>}</div>
-        {delivery.length === 0 ? <EmptyState icon={Package} title="Chưa có đơn giao tận nhà" /> : delivery.map((o) => {
-          const next = DELIVERY_NEXT[o.status];
-          return (
-            <div key={o.id} className="row-between" style={{ padding: '10px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
-              <div style={{ minWidth: 0 }}>
-                <strong>{o.orderCode || `#${o.id}`}</strong> · {o.productName} × {o.quantity}
-                <div className="muted" style={{ fontSize: 13 }}>Giao đến {o.shippingAddress || '—'} · {o.phone} · {formatVnd(o.totalAmount)} · {PAY_METHOD[o.paymentMethod] || o.paymentMethod} ({PAY_STATUS[o.paymentStatus] || o.paymentStatus})</div>
+        <div className="row-between"><h2 className="h3">Đơn hàng toàn hệ thống</h2><small className="muted">Chủ shop xử lý đơn và xác nhận tiền — trang này chỉ để theo dõi</small></div>
+        {sorted.length === 0 ? <EmptyState icon={Package} title="Chưa có đơn hàng" /> : sorted.map((o) => (
+          <div key={o.id} className="row-between" style={{ padding: '10px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ minWidth: 0 }}>
+              <strong>{o.orderCode || `#${o.id}`}</strong> · {o.productName} × {o.quantity}
+              <div className="muted" style={{ fontSize: 13 }}>
+                Shop {o.venueName || '—'} · {o.fulfillmentType === 'ON_SITE' ? (o.courtName ? `Mang tới ${o.courtName}` : 'Nhận tại quầy') : `Giao đến ${o.shippingAddress || '—'}`} · {formatVnd(o.totalAmount)} · {PAY_METHOD[o.paymentMethod] || o.paymentMethod} ({PAY_STATUS[o.paymentStatus] || o.paymentStatus})
               </div>
-              {next ? (
-                <select className="control" style={{ width: 'auto', minHeight: 38 }} value={o.status} onChange={(e) => e.target.value !== o.status && onOrderStatus(o, e.target.value)} aria-label="Trạng thái đơn">
-                  {next.map((s) => <option key={s} value={s}>{ORDER_STATUS[s]}</option>)}
-                </select>
-              ) : <span className={`badge ${o.status === 'COMPLETED' ? 'badge-ok' : o.status === 'CANCELLED' ? 'badge-danger' : ''}`}>{ORDER_STATUS[o.status] || o.status}</span>}
             </div>
-          );
-        })}
+            <span className={`badge ${o.status === 'COMPLETED' ? 'badge-ok' : o.status === 'CANCELLED' ? 'badge-danger' : 'badge-warn'}`}>{ORDER_STATUS[o.status] || o.status}</span>
+          </div>
+        ))}
       </section>
+
+      <Modal open={!!act} onClose={() => setAct(null)} title={act ? `${act.kind === 'warn' ? 'Nhắc nhở' : 'Gỡ'} "${act.product.name}"` : ''}
+        footer={<><Button variant="ghost" onClick={() => setAct(null)}>Quay lại</Button><Button variant={act?.kind === 'remove' ? 'danger' : 'primary'} loading={busy} onClick={run}>{act?.kind === 'warn' ? 'Gửi nhắc nhở' : 'Gỡ mặt hàng'}</Button></>}>
+        {act && (
+          <div className="stack" style={{ '--stack-gap': '10px' }}>
+            <p className="muted" style={{ fontSize: 13.5 }}>Chủ shop {act.product.venueName || ''} nhận thông báo kèm nội dung bên dưới.</p>
+            <ReasonField label={act.kind === 'warn' ? 'Nội dung nhắc nhở' : 'Lý do gỡ'} required={act.kind === 'warn'} value={reason} onChange={setReason} autoFocus
+              suggestions={act.kind === 'warn'
+                ? ['Ảnh chưa đúng sản phẩm', 'Giá bán chưa hợp lý', 'Mô tả chưa rõ ràng', 'Danh mục chưa đúng môn']
+                : ['Hàng giả, hàng nhái', 'Sản phẩm bị cấm bán', 'Thông tin sai sự thật', 'Đã nhắc nhở nhưng không sửa']} />
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

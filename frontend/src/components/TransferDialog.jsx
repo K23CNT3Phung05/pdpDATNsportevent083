@@ -9,7 +9,9 @@ import { saveQrImage } from './qrImage';
  * The amount, the account and the transfer content all come from the server; the page only draws the QR code.
  * After "Tôi đã chuyển khoản" the dialog keeps checking until the owner confirms the money arrived.
  */
-export default function TransferDialog({ bookingId, open, onClose, onChanged }) {
+export default function TransferDialog({ bookingId, orderId, open, onClose, onChanged }) {
+  const forOrder = Boolean(orderId);
+  const seller = forOrder ? 'shop' : 'chủ sân';
   const toast = useToast();
   const [info, setInfo] = useState(null);
   const [qr, setQr] = useState('');
@@ -18,7 +20,7 @@ export default function TransferDialog({ bookingId, open, onClose, onChanged }) 
   const [now, setNow] = useState(Date.now());
   const lastStage = useRef('');
 
-  const load = (quiet) => http.get(`/bookings/${bookingId}/transfer`)
+  const load = (quiet) => http.get(forOrder ? `/shop/orders/${orderId}/transfer` : `/bookings/${bookingId}/transfer`)
     .then((data) => {
       setInfo(data);
       setError('');
@@ -28,13 +30,13 @@ export default function TransferDialog({ bookingId, open, onClose, onChanged }) 
     .catch((e) => { if (!quiet) setError(e.message); });
 
   useEffect(() => {
-    if (!open || !bookingId) return undefined;
+    if (!open || (!bookingId && !orderId)) return undefined;
     setInfo(null); setQr(''); setError(''); lastStage.current = '';
     load(false);
     const poll = setInterval(() => load(true), 10000);
     const tick = setInterval(() => setNow(Date.now()), 1000);
     return () => { clearInterval(poll); clearInterval(tick); };
-  }, [open, bookingId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, bookingId, orderId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!info?.qrPayload) { setQr(''); return; }
@@ -53,8 +55,8 @@ export default function TransferDialog({ bookingId, open, onClose, onChanged }) 
   const claim = async () => {
     setClaiming(true);
     try {
-      await http.post(`/bookings/${bookingId}/transfer-claim`);
-      toast.success('Đã báo chủ sân', 'Lịch được giữ trong lúc chủ sân kiểm tra tài khoản.');
+      await http.post(forOrder ? `/shop/orders/${orderId}/transfer-claim` : `/bookings/${bookingId}/transfer-claim`);
+      toast.success(forOrder ? 'Đã báo shop' : 'Đã báo chủ sân', forOrder ? 'Shop kiểm tra tài khoản rồi xác nhận đơn.' : 'Lịch được giữ trong lúc chủ sân kiểm tra tài khoản.');
       await load(false);
       onChanged?.();
     } catch (e) {
@@ -86,17 +88,18 @@ export default function TransferDialog({ bookingId, open, onClose, onChanged }) 
             <div className="row" style={{ '--row-gap': '12px' }}>
               <span className="empty-icon" style={{ width: 52, height: 52, margin: 0 }}><CheckCircle2 size={28} /></span>
               <div>
-                <strong style={{ fontSize: 16 }}>Chủ sân đã nhận tiền</strong>
-                <p className="muted" style={{ fontSize: 13.5 }}>Lịch {info.bookingCode} đã được xác nhận. Hẹn gặp bạn ở {info.venueName}!</p>
+                <strong style={{ fontSize: 16 }}>{forOrder ? 'Shop đã nhận tiền' : 'Chủ sân đã nhận tiền'}</strong>
+                <p className="muted" style={{ fontSize: 13.5 }}>{forOrder ? `Mã xác nhận đơn: ${info.bookingCode}. Đơn đã thanh toán xong, đưa mã này khi nhận hàng.` : `Lịch ${info.bookingCode} đã được xác nhận. Hẹn gặp bạn ở ${info.venueName}!`}</p>
               </div>
             </div>
           ) : (
             <>
+              {forOrder && !waiting && <Alert tone="info">Đơn {info.bookingCode} đã được ghi nhận. Quét mã, giữ nguyên số tiền và nội dung rồi bấm “Tôi đã chuyển khoản”. Khi tiền vào, đơn tự chuyển sang đã thanh toán — trang tự cập nhật.</Alert>}
               {holdLeft != null && !expired && (
                 <div className="hold-timer"><Clock3 size={16} /> Giữ chỗ còn <strong>{mm}</strong> — chuyển khoản và bấm “Tôi đã chuyển khoản” trước khi hết giờ.</div>
               )}
               {expired && <Alert tone="warn">Đã hết thời gian giữ chỗ. Lịch sẽ tự hủy; nếu bạn vừa chuyển, hãy liên hệ chủ sân.</Alert>}
-              {waiting && <Alert tone="info">Bạn đã báo chuyển khoản. Đang chờ {info.venueName} kiểm tra tài khoản và xác nhận — trang tự cập nhật.</Alert>}
+              {waiting && <Alert tone="info">Bạn đã báo chuyển khoản. Đang chờ {forOrder ? 'shop ' : ''}{info.venueName} kiểm tra tài khoản và xác nhận — trang tự cập nhật.</Alert>}
               <div className="transfer-grid">
                 <div className="transfer-qr">
                   {qr ? <img src={qr} alt="Mã VietQR chuyển khoản" /> : <Skeleton width={220} height={220} radius={12} />}
@@ -116,7 +119,7 @@ export default function TransferDialog({ bookingId, open, onClose, onChanged }) 
                 </dl>
               </div>
               <p className="muted" style={{ fontSize: 12.5, display: 'flex', gap: 6 }}>
-                <ShieldCheck size={15} style={{ flexShrink: 0 }} /> Giữ nguyên số tiền và nội dung để chủ sân đối soát. Tiền vào thẳng tài khoản của chủ sân; SportEvent không giữ tiền và không bao giờ hỏi mật khẩu/OTP ngân hàng.
+                <ShieldCheck size={15} style={{ flexShrink: 0 }} /> Giữ nguyên số tiền và nội dung để {seller} đối soát. Tiền vào thẳng tài khoản của {forOrder ? `shop ${info.venueName}` : seller}; SportEvent không giữ tiền và không bao giờ hỏi mật khẩu/OTP ngân hàng.
               </p>
             </>
           )}

@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+// CN: Nghiệp vụ đặt sân: kiểm tra trùng giờ, tính giá theo khung giờ, áp voucher, hủy, hoàn tất, cộng điểm
 @Service
 public class BookingService {
 
@@ -120,6 +121,49 @@ public class BookingService {
                 .toList();
     }
 
+    /**
+     * The bill of one booking: court fee, items ordered with the booking and items the counter brought during play,
+     * with what is paid and what is still due.
+     */
+    public record Invoice(String invoiceNo, BookingResponse booking, List<OrderResponse> items,
+                          double courtAmount, double itemsAmount, double total, double paid, double due,
+                          java.time.LocalDateTime issuedAt) { }
+
+    // CN: Hoa don cua mot lich dat: tien san + mon quay (dat kem va goi them luc choi), da tra, con lai
+    public Invoice getInvoice(Long bookingId, String email) {
+        User user = userRepository.findByEmailIgnoreCase(email.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông tin người dùng."));
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy lịch đặt sân."));
+        Venue venue = venueRepository.findById(booking.getVenueId())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy sân liên quan."));
+        boolean allowed = booking.getUserId().equals(user.getId()) || user.getRole() == UserRole.ADMIN
+                || user.getId().equals(venue.getOwnerId());
+        if (!allowed) throw new SecurityException("Bạn không xem được hóa đơn của lịch này.");
+
+        BookingResponse info = bookingResponse(booking, venue);
+        // Items ordered with the booking are inside its total; items the counter brought to the court are billed on their own.
+        List<OrderResponse> served = orderRepository.findByServedBookingId(bookingId).stream()
+                .filter(o -> !bookingId.equals(o.getBookingId()) && o.getStatus() != OrderStatus.CANCELLED)
+                .map(OrderResponse::from).toList();
+        List<OrderResponse> items = new java.util.ArrayList<>(info.shopOrders() == null ? List.of()
+                : info.shopOrders().stream().filter(o -> o.status() != OrderStatus.CANCELLED).toList());
+        items.addAll(served);
+
+        boolean cancelled = booking.getStatus() == BookingStatus.CANCELLED;
+        double bookingTotal = cancelled ? 0 : booking.getTotalPrice();
+        double bookingPaid = booking.getPaymentStatus() == PaymentStatus.SUCCESS ? booking.getTotalPrice() : booking.paidOrZero();
+        double servedTotal = served.stream().mapToDouble(o -> o.totalAmount() == null ? 0 : o.totalAmount()).sum();
+        double servedPaid = served.stream().filter(o -> o.paymentStatus() == PaymentStatus.SUCCESS)
+                .mapToDouble(o -> o.totalAmount() == null ? 0 : o.totalAmount()).sum();
+        double court = info.courtPrice() == null ? bookingTotal : (cancelled ? 0 : info.courtPrice());
+        double itemsAmount = items.stream().mapToDouble(o -> o.totalAmount() == null ? 0 : o.totalAmount()).sum();
+        double total = bookingTotal + servedTotal;
+        double paid = bookingPaid + servedPaid;
+        return new Invoice("HD-" + booking.getBookingCode(), info, items, court, itemsAmount, total, paid,
+                Math.max(0, total - paid), java.time.LocalDateTime.now());
+    }
+
     /** Published after a booking is cancelled so features built on it (pickup games) can react. */
     public record BookingCancelled(Long bookingId, String reason) { }
 
@@ -138,6 +182,7 @@ public class BookingService {
      * The voucher and counter items apply to the first booking only.
      */
     @Transactional
+    // CN: Xu ly dat lich co dinh hang tuan (tao nhieu lich lien tiep)
     public List<BookingResponse> createRecurring(String userEmail, BookingCreateRequest request) {
         int weeks = request.repeatWeeks() == null ? 1 : request.repeatWeeks();
         if (weeks < 2 || weeks > maxRepeatWeeks) {
@@ -260,6 +305,7 @@ public class BookingService {
 
     /** Customer: "I have transferred". The slot stays held until the owner checks the account. */
     @Transactional
+    // CN: Xu ly khach bao da chuyen coc
     public BookingResponse claimTransfer(Long bookingId, String email) {
         User user = userRepository.findByEmailIgnoreCase(email.trim())
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông tin người dùng."));
@@ -288,6 +334,7 @@ public class BookingService {
 
     /** Owner: the deposit is in the account. The held booking(s) become confirmed. */
     @Transactional
+    // CN: Xu ly chu san xac nhan da nhan coc
     public BookingResponse confirmDeposit(Long bookingId, String email) {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy lịch đặt sân."));
@@ -311,6 +358,24 @@ public class BookingService {
         Booking saved = bookingRepository.findById(bookingId).orElseThrow();
         mailService.bookingConfirmed(saved, venue);
         return bookingResponse(saved, venue);
+    }
+
+    /** Bank notice: money with this booking's transfer content arrived. Confirms the held deposit when the amount covers it. */
+    @Transactional
+    // CN: Ngan hang bao co: tu xac nhan tien coc dat san
+    public boolean settleBookingByBank(String compactCode, long amount) {
+        Booking booking = bookingRepository.findAll().stream()
+                .filter(b -> (b.getBookingCode() != null && b.getBookingCode().replaceAll("[^A-Za-z0-9]", "").equalsIgnoreCase(compactCode))
+                        || (b.getSeriesCode() != null && b.getSeriesCode().replaceAll("[^A-Za-z0-9]", "").equalsIgnoreCase(compactCode)))
+                .findFirst().orElse(null);
+        if (booking == null) return false;
+        double due = paymentGroup(booking).stream().filter(BookingService::awaitingDeposit).mapToDouble(b -> b.depositOrZero() - b.paidOrZero()).sum();
+        if (due <= 0 || amount + 0.5 < due) return false;
+        Venue venue = venueRepository.findById(booking.getVenueId()).orElseThrow();
+        User owner = userRepository.findById(venue.getOwnerId()).orElseThrow();
+        confirmDeposit(booking.getId(), owner.getEmail());
+        notificationService.notifyUser(owner.getId(), "Tiền cọc đã vào tài khoản", "Ngân hàng báo có " + amount + "đ cho lịch " + booking.getBookingCode() + ", lịch đã tự xác nhận.", "PAYMENT");
+        return true;
     }
 
     /* ------------------------------------------------------------------ online payment (VNPay) */
@@ -478,6 +543,7 @@ public class BookingService {
     }
 
     /** Price breakdown for one slot before booking: base price, time/weekend rules, voucher and points preview. */
+    // CN: Tinh tien lich dat: gia theo khung gio + voucher + tien coc
     public Quote quote(String userEmail, Long venueId, LocalDate date, String slot, String voucherCode, Double shopTotal) {
         Venue venue = venueRepository.findById(venueId)
                 .filter(v -> v.isActive() && v.getStatus() == VenueStatus.APPROVED)
@@ -508,6 +574,7 @@ public class BookingService {
     }
 
     @Transactional
+    // CN: Xu ly dat san: kiem tra khung gio trong, tinh gia, ap voucher, tao lich cho xac nhan
     public BookingResponse createBooking(String userEmail, BookingCreateRequest request) {
         return createBooking(userEmail, request, null);
     }
@@ -616,10 +683,10 @@ public class BookingService {
         booking.setStartTime(start);
         booking.setEndTime(end);
         booking.setTimeSlot(slotLabel.trim());
-        booking.setCustomerName(request.customerName() != null && !request.customerName().isBlank()
-                ? request.customerName().trim() : user.getFullName());
-        booking.setCustomerPhone(request.customerPhone() != null && !request.customerPhone().isBlank()
-                ? request.customerPhone().trim() : user.getPhone());
+        String customerName = sportevent083.DANTsportevent083.common.service.InputRules.personName(request.customerName(), "Họ tên người đặt");
+        String customerPhone = sportevent083.DANTsportevent083.common.service.InputRules.phone(request.customerPhone(), "Số điện thoại người đặt");
+        booking.setCustomerName(customerName != null ? customerName : user.getFullName());
+        booking.setCustomerPhone(customerPhone != null ? customerPhone : user.getPhone());
         booking.setCustomerEmail(request.customerEmail() != null && !request.customerEmail().isBlank()
                 ? request.customerEmail().trim() : user.getEmail());
         booking.setNote(request.note() != null ? request.note().trim() : null);
@@ -744,10 +811,9 @@ public class BookingService {
         if (request == null || request.venueId() == null || request.bookingDate() == null) {
             throw new IllegalArgumentException("Vui lòng chọn sân và ngày chơi.");
         }
-        String name = request.customerName() == null ? "" : request.customerName().trim();
-        String phone = request.customerPhone() == null ? "" : request.customerPhone().replaceAll("[\\s.]", "");
-        if (name.isEmpty() || name.length() > 120) throw new IllegalArgumentException("Vui lòng nhập tên khách (tối đa 120 ký tự).");
-        if (!phone.matches("\\+?\\d{9,12}")) throw new IllegalArgumentException("Số điện thoại khách không hợp lệ.");
+        String name = sportevent083.DANTsportevent083.common.service.InputRules.personName(request.customerName(), "Tên khách");
+        if (name == null) throw new IllegalArgumentException("Vui lòng nhập tên khách.");
+        String phone = sportevent083.DANTsportevent083.common.service.InputRules.requirePhone(request.customerPhone(), "Số điện thoại khách");
         String note = request.note() == null ? "" : request.note().trim();
         if (note.length() > 400) throw new IllegalArgumentException("Ghi chú tối đa 400 ký tự.");
 
@@ -908,6 +974,7 @@ public class BookingService {
     }
 
     @Transactional
+    // CN: Xu ly huy lich: kiem tra han huy, hoan voucher/coc, gui thong bao
     public BookingResponse cancelBooking(Long bookingId, String userEmail, String reason) {
         User user = userRepository.findByEmailIgnoreCase(userEmail.trim())
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông tin người dùng."));
@@ -1034,7 +1101,11 @@ public class BookingService {
                 saved = bookingRepository.save(saved);
             }
         }
-        if (request.status() != null) {
+        if (request.status() == BookingStatus.COMPLETED) {
+            // After play: the bill is final, invite the customer to rate the venue.
+            notificationService.notifyUser(booking.getUserId(), "Chơi xong rồi — đánh giá sân nhé",
+                    "Cảm ơn bạn đã chơi tại " + venue.getName() + " (" + booking.getTimeSlot() + "). Xem hóa đơn và chấm điểm sân trong mục Lịch đặt.", "BOOKING");
+        } else if (request.status() != null) {
             notificationService.notifyUser(booking.getUserId(), "Cập nhật lịch đặt sân", nextStatus == BookingStatus.CONFIRMED ? "Sân " + venue.getName() + " đã xác nhận lịch " + booking.getTimeSlot() + "." : "Lịch đặt sân tại " + venue.getName() + " đã được cập nhật: " + nextStatus + ".", "BOOKING");
         }
         if (request.paymentStatus() == PaymentStatus.SUCCESS) notificationService.notifyUser(booking.getUserId(), "Đã xác nhận thanh toán", "Khoản thanh toán " + Math.round(booking.getTotalPrice()) + " ₫ cho lịch " + booking.getBookingCode() + " đã được quầy xác nhận.", "PAYMENT");

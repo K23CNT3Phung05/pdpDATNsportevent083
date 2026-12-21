@@ -14,6 +14,7 @@ import sportevent083.DANTsportevent083.user.repository.UserRepository;
 
 import java.util.Objects;
 
+// CN: Nghiệp vụ hồ sơ người dùng và tài khoản ngân hàng
 @Service
 public class UserService {
 
@@ -45,13 +46,15 @@ public class UserService {
         }
 
         String phone = request.phone();
-        String cleanPhone = (phone == null || phone.isBlank()) ? null : phone.trim();
+        String cleanPhone = sportevent083.DANTsportevent083.common.service.InputRules.phone(phone, "Số điện thoại");
+        String cleanName = sportevent083.DANTsportevent083.common.service.InputRules.personName(request.fullName(), "Họ và tên");
+        if (cleanName == null) throw new IllegalArgumentException("Vui lòng nhập họ và tên.");
         if (cleanPhone != null && !cleanPhone.equals(user.getPhone())
                 && userRepository.existsByPhone(cleanPhone)) {
             throw new IllegalArgumentException("Số điện thoại đã được sử dụng bởi tài khoản khác.");
         }
 
-        user.setFullName(request.fullName().trim());
+        user.setFullName(cleanName);
         user.setEmail(newEmail);
         user.setPhone(cleanPhone);
 

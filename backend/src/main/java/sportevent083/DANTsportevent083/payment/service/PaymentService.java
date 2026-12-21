@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+// CN: Nghiệp vụ ghi nhận và tra cứu thanh toán
 @Service
 public class PaymentService {
 

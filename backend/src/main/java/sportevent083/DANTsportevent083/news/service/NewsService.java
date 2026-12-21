@@ -10,6 +10,7 @@ import sportevent083.DANTsportevent083.news.repository.NewsRepository;
 import java.time.LocalDate;
 import java.util.List;
 
+// CN: Nghiệp vụ quản lý tin tức
 @Service
 public class NewsService {
 

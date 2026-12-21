@@ -31,12 +31,14 @@ public class AdminReviewController {
         this.adminLogRepository = adminLogRepository;
     }
 
+    // CN: Admin - danh sach danh gia de kiem duyet
     @GetMapping
     public ResponseEntity<List<VenueReviewResponse>> list() {
         return ResponseEntity.ok(reviewService.getAllForAdmin());
     }
 
     /** Body: {"hidden": true, "reason": "Ngôn từ xúc phạm"} or {"hidden": false}. */
+    // CN: Admin - an/hien danh gia vi pham
     @PutMapping("/{id}/visibility")
     public ResponseEntity<VenueReviewResponse> setVisibility(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         boolean hidden = Boolean.TRUE.equals(body.get("hidden")) || "true".equals(String.valueOf(body.get("hidden")));

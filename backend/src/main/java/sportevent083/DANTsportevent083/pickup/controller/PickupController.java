@@ -22,6 +22,7 @@ public class PickupController {
         this.pickups = pickups;
     }
 
+    // CN: Ghep keo - danh sach keo dang mo
     @GetMapping
     public List<GameView> list(Authentication auth,
                                @RequestParam(required = false) String sport,
@@ -35,54 +36,64 @@ public class PickupController {
     }
 
     /** Host edits the game (players needed, level, price, note; day/time/place while no court is booked). */
+    // CN: Ghep keo - sua keo
     @PutMapping("/{id:\\d+}")
     public GameView update(Authentication auth, @PathVariable Long id, @RequestBody PickupService.UpdateRequest request) {
         return pickups.update(require(auth), id, request);
     }
 
     /** Body: {"bookingId": 123} — the host's booking that becomes the game's court ("chốt sân"). */
+    // CN: Ghep keo - gan keo vao lich dat san
     @PostMapping("/{id}/attach")
     public GameView attach(Authentication auth, @PathVariable Long id, @RequestBody Map<String, Long> body) {
         return pickups.attach(require(auth), id, body == null ? null : body.get("bookingId"));
     }
 
+    // CN: Ghep keo - chi tiet keo
     @GetMapping("/{id:\\d+}")
     public GameView get(Authentication auth, @PathVariable Long id) {
         return pickups.get(viewer(auth), id);
     }
 
+    // CN: Ghep keo - keo cua toi
     @GetMapping("/mine")
     public List<GameView> mine(Authentication auth) {
         return pickups.mine(require(auth));
     }
 
+    // CN: Ghep keo - cac muc trinh do
     @GetMapping("/levels")
     public List<String> levels() {
         return PickupService.LEVELS;
     }
 
+    // CN: Ghep keo - tao keo
     @PostMapping
     public ResponseEntity<GameView> create(Authentication auth, @RequestBody PickupService.CreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(pickups.create(require(auth), request));
     }
 
+    // CN: Ghep keo - xin vao keo
     @PostMapping("/{id}/join")
     public GameView join(Authentication auth, @PathVariable Long id, @RequestBody(required = false) PickupService.JoinRequest request) {
         return pickups.join(require(auth), id, request);
     }
 
+    // CN: Ghep keo - roi keo
     @PostMapping("/{id}/leave")
     public GameView leave(Authentication auth, @PathVariable Long id) {
         return pickups.leave(require(auth), id);
     }
 
     /** Body: {"accept": true|false}. */
+    // CN: Ghep keo - chu keo duyet/tu choi thanh vien
     @PutMapping("/members/{memberId}")
     public GameView decide(Authentication auth, @PathVariable Long memberId, @RequestBody Map<String, Boolean> body) {
         return pickups.decide(require(auth), memberId, body != null && Boolean.TRUE.equals(body.get("accept")));
     }
 
     /** Body: {"status": "OPEN" | "CLOSED" | "CANCELLED"}. */
+    // CN: Ghep keo - dong/huy keo
     @PutMapping("/{id}/status")
     public GameView status(Authentication auth, @PathVariable Long id, @RequestBody Map<String, String> body) {
         return pickups.setStatus(require(auth), id, body == null ? null : body.get("status"));

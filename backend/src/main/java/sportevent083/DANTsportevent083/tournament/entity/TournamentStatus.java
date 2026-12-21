@@ -1,5 +1,6 @@
 package sportevent083.DANTsportevent083.tournament.entity;
 
+// CN: Trạng thái giải: chờ duyệt, mở đăng ký, sắp diễn ra, đang diễn ra, kết thúc, hủy, bị từ chối
 public enum TournamentStatus {
     PENDING,    // Chờ Admin duyệt giải đấu
     APPROVED,   // Đã duyệt

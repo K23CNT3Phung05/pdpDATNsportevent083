@@ -15,6 +15,7 @@ import sportevent083.DANTsportevent083.user.entity.OwnerVerificationStatus;
 
 import java.util.List;
 
+// CN: Nghiệp vụ admin quản lý tài khoản người dùng
 @Service
 public class AdminUserService {
 

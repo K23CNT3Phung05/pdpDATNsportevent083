@@ -33,6 +33,7 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
     }
 
     @Override
+    // CN: Doc token o header moi request de biet ai dang dang nhap
     protected void doFilterInternal(
             HttpServletRequest request,
             HttpServletResponse response,

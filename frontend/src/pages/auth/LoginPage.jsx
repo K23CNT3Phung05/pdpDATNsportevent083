@@ -1,14 +1,21 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { Building2, ChevronDown, Eye, EyeOff, Lock, Mail, ShieldCheck, Trophy, UserRound } from 'lucide-react';
 import AuthLayout from './AuthLayout';
 import GoogleSignIn from '../../components/GoogleSignIn';
 import { Alert, Button, Field, useToast } from '../../components/ui';
 import { ROLE_HOME, useAuth } from '../../context/AuthContext';
 import { http, normalizeRole } from '../../services/http';
 
-// Emails that signed in on this device: clicking the email box lists them. Only the email is kept, never the password;
-// the browser's own password manager fills that in (autocomplete="current-password").
+// Accounts ready to use from the email box: the demo accounts of the sample data (see README), then other emails
+// that signed in on this device (email only, the browser's password manager fills their password).
+const DEMO_ACCOUNTS = [
+  { label: 'Quản trị viên', email: 'admin@sportevent.vn', password: 'Admin@123', icon: ShieldCheck },
+  { label: 'Chủ sân', email: 'owner@sportevent.vn', password: 'Owner@123', icon: Building2 },
+  { label: 'Chủ sân thứ hai', email: 'owner2@sportevent.vn', password: 'Owner@123', icon: Building2 },
+  { label: 'Ban tổ chức', email: 'organizer@sportevent.vn', password: 'Organizer@123', icon: Trophy },
+  { label: 'Khách hàng', email: 'customer@sportevent.vn', password: 'Customer@123', icon: UserRound },
+];
 const SAVED_KEY = 'savedAccounts';
 const readSaved = () => {
   try {
@@ -29,9 +36,18 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [shake, setShake] = useState(false);
   const [saved] = useState(readSaved);
+  const [listOpen, setListOpen] = useState(false);
+  const accounts = [
+    ...DEMO_ACCOUNTS,
+    ...saved.filter((x) => !DEMO_ACCOUNTS.some((d) => d.email === x.email)).map((x) => ({ label: 'Đã đăng nhập trên máy này', email: x.email, password: '', icon: UserRound })),
+  ];
+  const typed = form.email.trim().toLowerCase();
+  const shown = accounts.filter((a) => !typed || a.email.includes(typed) || a.email === typed);
+  const pick = (a) => { setForm({ email: a.email, password: a.password }); setError(''); setListOpen(false); if (!a.password) window.setTimeout(() => document.getElementById('password')?.focus(), 0); };
 
   const update = (key) => (event) => { setForm((f) => ({ ...f, [key]: event.target.value })); setError(''); };
 
+  // CN: Dang nhap xong: luu tai khoan vao danh sach luu san va chuyen trang theo vai tro
   const signedIn = (data, typedEmail) => {
     const email = String(data?.email || typedEmail || '').trim().toLowerCase();
     if (email) writeSaved([{ email }, ...readSaved().filter((x) => x.email.toLowerCase() !== email)]);
@@ -45,6 +61,7 @@ export default function LoginPage() {
     navigate(target, { replace: true });
   };
 
+  // CN: Dang nhap: gui email + mat khau len /api/auth/login
   const submit = async (event) => {
     event.preventDefault();
     if (loading) return;
@@ -67,11 +84,26 @@ export default function LoginPage() {
       <form onSubmit={submit} className={`stack${shake ? ' shake' : ''}`} style={{ '--stack-gap': '16px' }} noValidate>
         <Alert tone="danger">{error}</Alert>
         <Field label="Email" htmlFor="email">
-          <div className="control-wrap">
+          <div className="control-wrap acc-pick">
             <Mail size={18} />
-            <input id="email" name="email" className="control" type="email" autoComplete="username" list="saved-emails" placeholder="ban@email.com" value={form.email} onChange={update('email')} required autoFocus aria-invalid={Boolean(error) || undefined} />
+            <input id="email" name="email" className="control" type="email" autoComplete="username" placeholder="ban@email.com" value={form.email}
+              onChange={(e) => { update('email')(e); setListOpen(true); }} onClick={() => setListOpen(true)} onBlur={() => setListOpen(false)}
+              onKeyDown={(e) => { if (e.key === 'ArrowDown') setListOpen(true); if (e.key === 'Escape') setListOpen(false); }}
+              required autoFocus aria-invalid={Boolean(error) || undefined} aria-expanded={listOpen} aria-controls="acc-list" style={{ paddingRight: 46 }} />
+            <button type="button" className="control-action" onMouseDown={(e) => e.preventDefault()} onClick={() => setListOpen((v) => !v)} aria-label="Tài khoản đã lưu"><ChevronDown size={17} /></button>
+            {listOpen && shown.length > 0 && (
+              <ul id="acc-list" className="acc-list" role="listbox" aria-label="Tài khoản đã lưu">
+                {shown.map((a) => (
+                  <li key={a.email}>
+                    <button type="button" role="option" aria-selected={form.email === a.email} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(a)}>
+                      <span className="acc-list-ico"><a.icon size={15} /></span>
+                      <span><strong>{a.email}</strong><small>{a.label}</small></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-          <datalist id="saved-emails">{saved.map(({ email }) => <option key={email} value={email} />)}</datalist>
         </Field>
         <Field label={<span className="row-between" style={{ width: '100%' }}><span>Mật khẩu</span><Link to="/forgot-password" state={{ email: form.email }} className="text-brand" style={{ fontSize: 13, fontWeight: 600 }}>Quên mật khẩu?</Link></span>} htmlFor="password">
           <div className="control-wrap">

@@ -68,6 +68,7 @@ public class PasswordResetService {
     }
 
     @Transactional
+    // CN: Xu ly quen mat khau: tao ma dat lai co han dung
     public ForgotPasswordResponse requestReset(String email) {
         Optional<User> found = users.findByEmailIgnoreCase(email.trim().toLowerCase());
         if (found.isEmpty() || found.get().getStatus() == UserStatus.LOCKED) {
@@ -103,6 +104,7 @@ public class PasswordResetService {
 
     // Failed attempts must be persisted even though the method throws, otherwise the attempt limit never applies.
     @Transactional(dontRollbackOn = IllegalArgumentException.class)
+    // CN: Xu ly dat lai mat khau bang ma
     public void resetPassword(ResetPasswordRequest request) {
         String invalid = "Mã xác nhận không đúng hoặc đã hết hạn.";
         User user = users.findByEmailIgnoreCase(request.email().trim().toLowerCase())

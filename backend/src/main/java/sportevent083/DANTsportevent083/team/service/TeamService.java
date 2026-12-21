@@ -13,6 +13,7 @@ import sportevent083.DANTsportevent083.user.repository.UserRepository;
 import java.util.List;
 import java.util.stream.Collectors;
 
+// CN: Nghiệp vụ quản lý đội
 @Service
 public class TeamService {
 
@@ -47,10 +48,10 @@ public class TeamService {
         team.setName(request.name().trim());
         team.setDescription(request.description() != null ? request.description().trim() : null);
         team.setSport(request.sport() != null && !request.sport().isBlank() ? request.sport().trim() : "Bóng đá");
-        team.setCaptainName(request.captainName() != null && !request.captainName().isBlank()
-                ? request.captainName().trim() : user.getFullName());
-        team.setPhone(request.phone() != null && !request.phone().isBlank()
-                ? request.phone().trim() : user.getPhone());
+        String captain = sportevent083.DANTsportevent083.common.service.InputRules.personName(request.captainName(), "Tên đội trưởng");
+        String teamPhone = sportevent083.DANTsportevent083.common.service.InputRules.phone(request.phone(), "Số điện thoại đội");
+        team.setCaptainName(captain != null ? captain : user.getFullName());
+        team.setPhone(teamPhone != null ? teamPhone : user.getPhone());
         team.setMemberCount(request.memberCount() != null ? request.memberCount() : 1);
         team.setCaptainId(user.getId());
 
@@ -72,8 +73,8 @@ public class TeamService {
         team.setName(request.name().trim());
         team.setDescription(request.description() != null ? request.description().trim() : null);
         if (request.sport() != null && !request.sport().isBlank()) team.setSport(request.sport().trim());
-        if (request.captainName() != null && !request.captainName().isBlank()) team.setCaptainName(request.captainName().trim());
-        if (request.phone() != null && !request.phone().isBlank()) team.setPhone(request.phone().trim());
+        if (request.captainName() != null && !request.captainName().isBlank()) team.setCaptainName(sportevent083.DANTsportevent083.common.service.InputRules.personName(request.captainName(), "Tên đội trưởng"));
+        if (request.phone() != null && !request.phone().isBlank()) team.setPhone(sportevent083.DANTsportevent083.common.service.InputRules.phone(request.phone(), "Số điện thoại đội"));
         if (request.memberCount() != null) team.setMemberCount(request.memberCount());
 
         return TeamResponse.from(teamRepository.save(team));

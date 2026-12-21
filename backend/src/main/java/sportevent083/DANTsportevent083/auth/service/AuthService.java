@@ -18,6 +18,7 @@ import sportevent083.DANTsportevent083.user.repository.UserRepository;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+// CN: Nghiệp vụ đăng ký, đăng nhập, cấp và thu hồi token JWT
 @Service
 public class AuthService {
 
@@ -38,6 +39,7 @@ public class AuthService {
 
     // 1. Đăng ký tài khoản: luôn là CUSTOMER, kèm voucher chào mừng.
     @Transactional
+    // CN: Xu ly dang ky: kiem tra email/SDT trung, ma hoa mat khau BCrypt, tao tai khoan khach hang, tra token
     public AuthResponse register(UserCreateRequest request) {
         String cleanEmail = request.email().trim().toLowerCase();
 
@@ -45,7 +47,10 @@ public class AuthService {
             throw new IllegalArgumentException("Email này đã được sử dụng.");
         }
 
-        if (request.phone() != null && !request.phone().isBlank() && userRepository.existsByPhone(request.phone().trim())) {
+        String cleanPhone = sportevent083.DANTsportevent083.common.service.InputRules.phone(request.phone(), "Số điện thoại");
+        String cleanName = sportevent083.DANTsportevent083.common.service.InputRules.personName(request.fullName(), "Họ và tên");
+        if (cleanName == null) throw new IllegalArgumentException("Vui lòng nhập họ và tên.");
+        if (cleanPhone != null && userRepository.existsByPhone(cleanPhone)) {
             throw new IllegalArgumentException("Số điện thoại này đã được sử dụng.");
         }
 
@@ -54,9 +59,9 @@ public class AuthService {
         UserRole requestedRole = UserRole.CUSTOMER;
 
         User user = new User();
-        user.setFullName(request.fullName().trim());
+        user.setFullName(cleanName);
         user.setEmail(cleanEmail);
-        user.setPhone(request.phone() != null && !request.phone().isBlank() ? request.phone().trim() : null);
+        user.setPhone(cleanPhone);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setRole(requestedRole);
         user.setStatus(UserStatus.ACTIVE);
@@ -78,6 +83,7 @@ public class AuthService {
 
     // 2. Đăng nhập
     @Transactional
+    // CN: Xu ly dang nhap: tim user theo email, so mat khau BCrypt, chan tai khoan bi khoa, cap token
     public AuthResponse login(LoginRequest request) {
         String cleanEmail = request.email().trim().toLowerCase();
 
@@ -115,6 +121,7 @@ public class AuthService {
 
     // 3. Đăng xuất (Thu hồi Token)
     @Transactional
+    // CN: Xu ly dang xuat: thu hoi token
     public void logout(LogoutRequest request) {
         if (request == null || request.token() == null || request.token().isBlank()) {
             throw new IllegalArgumentException("Token không được để trống.");

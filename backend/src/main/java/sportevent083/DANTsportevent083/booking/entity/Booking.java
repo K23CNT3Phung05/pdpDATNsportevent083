@@ -11,6 +11,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 
+// CN: Bảng lịch đặt sân: khách, sân, sân con, ngày giờ, giá, voucher, thanh toán, trạng thái
 @Entity
 @Table(name = "bookings")
 @EntityListeners(BookingAuditListener.class)

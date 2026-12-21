@@ -74,6 +74,7 @@ public class LoyaltyService {
         this.notifications = notifications;
     }
 
+    // CN: Tong hop diem, hang thanh vien, voucher cua khach
     public LoyaltySummary summary(String email) {
         User user = user(email);
         long balance = points.balanceOf(user.getId());
@@ -98,6 +99,7 @@ public class LoyaltyService {
     }
 
     @Transactional
+    // CN: Xu ly doi diem lay voucher
     public VoucherResponse redeem(String email, String rewardId) {
         User user = user(email);
         Reward reward = REWARDS.stream().filter(r -> r.id().equalsIgnoreCase(rewardId.trim())).findFirst()
@@ -135,6 +137,7 @@ public class LoyaltyService {
      * Checks a code for this user, venue and amount without changing anything. Vouchers are funded by SportEvent, so they
      * only work at venues whose owner joined the programme; the welcome voucher is for the customer's first booking.
      */
+    // CN: Kiem tra voucher hop le (han, san tham gia uu dai, lich dau tien)
     public VoucherCheck check(Long userId, String code, double amount, Venue venue) {
         if (code == null || code.isBlank()) return new VoucherCheck(null, 0, null, false);
         UserVoucher v = vouchers.findByCodeIgnoreCase(code.trim()).orElse(null);
@@ -173,6 +176,7 @@ public class LoyaltyService {
 
     /** Called once when a booking becomes COMPLETED. Returns the points awarded. */
     @Transactional
+    // CN: Cong diem khi lich hoan tat
     public int awardForBooking(Booking booking) {
         if (booking.isWalkInBooking()) return 0; // booked by the owner for a customer without an account
         if (points.existsByBookingIdAndType(booking.getId(), PointTransaction.Type.EARN)) return 0;
@@ -254,7 +258,7 @@ public class LoyaltyService {
         return result;
     }
 
-    private String newCode(String prefix) {
+    public String newCode(String prefix) {
         for (int attempt = 0; attempt < 20; attempt++) {
             StringBuilder sb = new StringBuilder(prefix).append('-');
             for (int i = 0; i < 6; i++) sb.append(CODE_CHARS.charAt(RANDOM.nextInt(CODE_CHARS.length())));

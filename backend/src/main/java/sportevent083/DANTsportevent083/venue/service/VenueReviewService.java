@@ -17,6 +17,7 @@ import sportevent083.DANTsportevent083.venue.repository.VenueReviewRepository;
 
 import java.util.List;
 
+// CN: Nghiệp vụ đánh giá sân (chỉ khi lịch đã hoàn tất và thanh toán)
 @Service
 public class VenueReviewService {
     private final VenueReviewRepository reviewRepository;

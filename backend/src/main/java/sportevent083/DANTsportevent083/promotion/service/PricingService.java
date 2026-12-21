@@ -55,6 +55,7 @@ public class PricingService {
     @org.springframework.beans.factory.annotation.Autowired
     private sportevent083.DANTsportevent083.venue.repository.VenueBlockRepository venueBlocks;
 
+    // CN: Tinh gia mot khung gio theo quy tac gia (gio vang, cuoi tuan)
     public SlotQuote quote(Venue venue, LocalDate date, LocalTime start, LocalTime end) {
         return quote(venue, date, start, end, rules.findByVenueIdAndActiveTrue(venue.getId()));
     }

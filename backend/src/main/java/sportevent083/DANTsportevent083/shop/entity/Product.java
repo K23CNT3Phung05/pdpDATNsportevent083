@@ -7,6 +7,7 @@ import lombok.Setter;
 
 import java.time.LocalDateTime;
 
+// CN: Bảng mặt hàng của shop từng sân: giá, tồn kho, ảnh, cách nhận
 @Entity
 @Table(name = "products")
 @EntityListeners(ProductStockListener.class)

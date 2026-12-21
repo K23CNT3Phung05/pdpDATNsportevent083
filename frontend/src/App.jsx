@@ -46,6 +46,8 @@ const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage')
 const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage'));
 const AdminRoleRequestsPage = lazy(() => import('./pages/admin/AdminRoleRequestsPage'));
 const AdminVenuesPage = lazy(() => import('./pages/admin/AdminVenuesPage'));
+const AdminOwnersPage = lazy(() => import('./pages/admin/AdminOwnersPage'));
+const AdminVouchersPage = lazy(() => import('./pages/admin/AdminVouchersPage'));
 const AdminTournamentsPage = lazy(() => import('./pages/admin/AdminTournamentsPage'));
 const AdminReviewsPage = lazy(() => import('./pages/admin/AdminReviewsPage'));
 const AdminManagementPage = lazy(() => import('./pages/admin/AdminManagementPage'));
@@ -109,6 +111,8 @@ export default function App() {
             <Route path="role-requests" element={<AdminRoleRequestsPage />} />
             <Route path="users" element={<AdminUsersPage />} />
             <Route path="venues" element={<AdminVenuesPage />} />
+            <Route path="owners" element={<AdminOwnersPage />} />
+            <Route path="vouchers" element={<AdminVouchersPage />} />
             <Route path="tournaments" element={<AdminTournamentsPage />} />
             <Route path="reviews" element={<AdminReviewsPage />} />
             <Route path="complaints" element={<AdminComplaintsPage />} />

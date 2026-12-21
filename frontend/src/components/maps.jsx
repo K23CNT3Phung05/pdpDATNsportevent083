@@ -154,7 +154,7 @@ const round6 = (n) => Math.round(n * 1e6) / 1e6;
  * Pick a venue's exact position: search the address, use the current GPS position, or click / drag the pin on the map.
  * value: { lat, lng } (numbers or ''), onChange({ lat, lng }).
  */
-export function LocationPicker({ value, onChange, address = '', height = 300 }) {
+export function LocationPicker({ value, onChange, address = '', height = 300, gpsLabel = 'Tôi đang ở sân', pinHint = 'Bấm lên bản đồ để ghim vị trí sân', pinnedLabel = 'Đã ghim vị trí sân — kéo ghim nếu cần chỉnh', onAddress }) {
   const box = useRef(null);
   const map = useRef(null);
   const pin = useRef(null);
@@ -210,7 +210,7 @@ export function LocationPicker({ value, onChange, address = '', height = 300 }) 
   };
   const useGps = async () => {
     const p = await geo.locate();
-    if (p) { change.current({ lat: round6(p.lat), lng: round6(p.lng) }); setMsg(p.accuracy ? `Đã lấy vị trí hiện tại (sai số khoảng ${p.accuracy} m). Kéo ghim cho đúng cổng sân nếu cần.` : ''); }
+    if (p) { change.current({ lat: round6(p.lat), lng: round6(p.lng) }); setMsg(p.accuracy ? `Đã lấy vị trí hiện tại (sai số khoảng ${p.accuracy} m). Kéo ghim cho đúng chỗ nếu cần.` : ''); }
   };
 
   return (
@@ -222,12 +222,12 @@ export function LocationPicker({ value, onChange, address = '', height = 300 }) 
             onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') runSearch(e); }} />
         </div>
         <button type="button" className="btn btn-soft btn-sm" onClick={runSearch} disabled={searching}><Search size={14} /> {searching ? 'Đang tìm...' : 'Tìm'}</button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={useGps} disabled={geo.state === 'asking'}><LocateFixed size={14} /> {geo.state === 'asking' ? 'Đang định vị...' : 'Tôi đang ở sân'}</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={useGps} disabled={geo.state === 'asking'}><LocateFixed size={14} /> {geo.state === 'asking' ? 'Đang định vị...' : gpsLabel}</button>
       </div>
       {results?.length > 0 && (
         <ul className="map-results">
           {results.map((r) => (
-            <li key={`${r.lat},${r.lng}`}><button type="button" onClick={() => { change.current({ lat: round6(r.lat), lng: round6(r.lng) }); setResults(null); setMsg('Đã đưa ghim tới địa chỉ. Phóng to và kéo ghim đúng cổng sân.'); }}>
+            <li key={`${r.lat},${r.lng}`}><button type="button" onClick={() => { change.current({ lat: round6(r.lat), lng: round6(r.lng) }); setResults(null); onAddress?.(r.label); setMsg(onAddress ? 'Đã đưa ghim tới địa chỉ. Kéo ghim cho đúng chỗ nhận nếu cần.' : 'Đã đưa ghim tới địa chỉ. Phóng to và kéo ghim đúng cổng sân.'); }}>
               <MapPin size={14} /> <span>{r.label}</span>
             </button></li>
           ))}
@@ -235,11 +235,11 @@ export function LocationPicker({ value, onChange, address = '', height = 300 }) 
       )}
       <div className="map-picker">
         <div ref={box} className="map-box" style={{ height }} role="application" aria-label="Bản đồ ghim vị trí sân. Bấm lên bản đồ để đặt ghim." />
-        {!picked && <span className="map-hint"><Crosshair size={14} /> Bấm lên bản đồ để ghim vị trí sân</span>}
+        {!picked && <span className="map-hint"><Crosshair size={14} /> {pinHint}</span>}
       </div>
       {(geo.error || msg) && <small className="muted" role="status">{geo.error || msg}</small>}
       <div className="row-between" style={{ flexWrap: 'wrap', gap: 6, fontSize: 13 }}>
-        <span className={picked ? '' : 'muted'}><MapPin size={13} style={{ verticalAlign: -2 }} /> {picked ? 'Đã ghim vị trí sân — kéo ghim nếu cần chỉnh' : 'Chưa ghim vị trí'}</span>
+        <span className={picked ? '' : 'muted'}><MapPin size={13} style={{ verticalAlign: -2 }} /> {picked ? pinnedLabel : 'Chưa ghim vị trí'}</span>
         {picked && <a href={googleMapsUrl(picked)} target="_blank" rel="noopener noreferrer" className="link-btn">Kiểm tra trên Google Maps <ExternalLink size={12} style={{ verticalAlign: -1 }} /></a>}
       </div>
     </div>

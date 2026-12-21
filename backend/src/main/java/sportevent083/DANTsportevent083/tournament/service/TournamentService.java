@@ -21,6 +21,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 import java.time.LocalDate;
 
+// CN: Nghiệp vụ giải đấu và đăng ký đội
 @Service
 public class TournamentService {
 
@@ -206,6 +207,7 @@ public class TournamentService {
     }
 
     @Transactional
+    // CN: Xu ly dang ky giai: kiem tra giai mo, so doi toi da, tao dang ky
     public TournamentRegistrationResponse registerTeam(String userEmail, TournamentRegistrationRequest request) {
         User user = userRepository.findByEmailIgnoreCase(userEmail.trim())
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông tin người dùng."));
@@ -241,8 +243,10 @@ public class TournamentService {
         reg.setTournamentId(tournament.getId());
         reg.setUserId(user.getId());
         reg.setTeamName(request.teamName().trim());
-        reg.setCaptainName(request.captainName().trim());
-        reg.setPhone(request.phone().trim());
+        String captain = sportevent083.DANTsportevent083.common.service.InputRules.personName(request.captainName(), "Tên trưởng đoàn");
+        if (captain == null) throw new IllegalArgumentException("Vui lòng nhập tên trưởng đoàn.");
+        reg.setCaptainName(captain);
+        reg.setPhone(sportevent083.DANTsportevent083.common.service.InputRules.requirePhone(request.phone(), "Số điện thoại trưởng đoàn"));
         reg.setEmail(request.email() != null && !request.email().isBlank() ? request.email().trim() : user.getEmail());
         reg.setCategory(request.category() != null && !request.category().isBlank() ? request.category().trim() : "Hạng mục chung");
         reg.setPaymentMethod(method);

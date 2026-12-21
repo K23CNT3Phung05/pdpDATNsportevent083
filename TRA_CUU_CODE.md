@@ -1,0 +1,247 @@
+# Tra cuu code theo chuc nang
+
+Moi cho co chu thich bat dau bang `// CN:`. Trong IntelliJ/VS Code bam Ctrl+Shift+F, go `CN: Dang nhap` (hoac ten chuc nang) la ra dung dong.
+
+## Backend - xu ly chinh (service, bao mat)
+- Chatbot: hoi Gemini, neu khong duoc thi tra loi du phong (huong dan + kien thuc the thao) — `ai/service/GeminiAiService.java:159`
+- Thu lan luot tung model trong danh sach: model nay qua tai/cham/het luot thi chuyen model sau — `ai/service/GeminiAiService.java:280`
+- Xu ly dang ky: kiem tra email/SDT trung, ma hoa mat khau BCrypt, tao tai khoan khach hang, tra token — `auth/service/AuthService.java:41`
+- Xu ly dang nhap: tim user theo email, so mat khau BCrypt, chan tai khoan bi khoa, cap token — `auth/service/AuthService.java:85`
+- Xu ly dang xuat: thu hoi token — `auth/service/AuthService.java:123`
+- Xu ly dang nhap Google: xac minh ma Google, tao tai khoan neu chua co, cap token — `auth/service/GoogleAuthService.java:64`
+- Xu ly quen mat khau: tao ma dat lai co han dung — `auth/service/PasswordResetService.java:71`
+- Xu ly dat lai mat khau bang ma — `auth/service/PasswordResetService.java:107`
+- Xu ly dat lich co dinh hang tuan (tao nhieu lich lien tiep) — `booking/service/BookingService.java:141`
+- Xu ly khach bao da chuyen coc — `booking/service/BookingService.java:264`
+- Xu ly chu san xac nhan da nhan coc — `booking/service/BookingService.java:293`
+- Ngan hang bao co: tu xac nhan tien coc dat san — `booking/service/BookingService.java:321`
+- Tinh tien lich dat: gia theo khung gio + voucher + tien coc — `booking/service/BookingService.java:502`
+- Xu ly dat san: kiem tra khung gio trong, tinh gia, ap voucher, tao lich cho xac nhan — `booking/service/BookingService.java:533`
+- Xu ly huy lich: kiem tra han huy, hoan voucher/coc, gui thong bao — `booking/service/BookingService.java:933`
+- Xu ly check-in: tim lich theo ma QR, kiem tra gio, danh dau khach da den, thu tien — `booking/service/CheckInService.java:71`
+- Kiem tra du lieu nhap o may chu: so dien thoai dung dinh dang, ho ten chi co chu — `common/service/InputRules.java:5`
+- Phan quyen: API nao ai duoc goi (khach, chu san, ban to chuc, admin) — `config/SecurityConfig.java:32`
+- Ma hoa mat khau bang BCrypt — `config/SecurityConfig.java:141`
+- Chuyen do the thao cu (chua co chu) ve shop cua san dung mon - admin khong ban hang — `config/ShopOwnershipMigration.java:16`
+- Doc token o header moi request de biet ai dang dang nhap — `config/TokenAuthenticationFilter.java:36`
+- Tao link thanh toan VNPay co chu ky HMAC — `payment/service/VnPayService.java:55`
+- Kiem tra chu ky VNPay tra ve va cap nhat thanh toan — `payment/service/VnPayService.java:84`
+- Xu ly tao keo ghep doi — `pickup/service/PickupService.java:166`
+- Tong hop diem, hang thanh vien, voucher cua khach — `promotion/service/LoyaltyService.java:77`
+- Xu ly doi diem lay voucher — `promotion/service/LoyaltyService.java:102`
+- Kiem tra voucher hop le (han, san tham gia uu dai, lich dau tien) — `promotion/service/LoyaltyService.java:140`
+- Cong diem khi lich hoan tat — `promotion/service/LoyaltyService.java:179`
+- Tinh gia mot khung gio theo quy tac gia (gio vang, cuoi tuan) — `promotion/service/PricingService.java:58`
+- Tong hop tien voucher phai tra tung chu san trong thang — `promotion/service/VoucherSettlementService.java:62`
+- Ghi nhan da chuyen tien voucher cho chu san, gui thong bao — `promotion/service/VoucherSettlementService.java:93`
+- Chu san xem tien voucher duoc bu theo thang — `promotion/service/VoucherSettlementService.java:117`
+- Admin nhac nho chu shop ve mot mat hang — `shop/service/ShopService.java:134`
+- Admin go mat hang vi pham — `shop/service/ShopService.java:147`
+- Xu ly dat hang: kiem tra ton kho, tru kho, tinh tien, tao don — `shop/service/ShopService.java:322`
+- Lay ma VietQR de khach chuyen khoan tien don hang — `shop/service/ShopService.java:423`
+- Khach bao da chuyen khoan tien don hang — `shop/service/ShopService.java:448`
+- Ngan hang bao co: tu xac nhan don hang da thanh toan — `shop/service/ShopService.java:467`
+- Xu ly dang ky giai: kiem tra giai mo, so doi toi da, tao dang ky — `tournament/service/TournamentService.java:209`
+- Xu ly chu san them san moi (cho admin duyet) — `venue/service/VenueService.java:136`
+- Xu ly chu san sua san — `venue/service/VenueService.java:208`
+
+## Backend - API (controller)
+- Admin - thong ke tong quan toan he thong (trang Tong quan) — `admin/controller/AdminDashboardController.java:19`
+- Admin - xem nhat ky hoat dong he thong — `admin/controller/AdminManagementController.java:36`
+- Admin - xem toan bo lich dat theo thang (tab Van hanh) — `admin/controller/AdminManagementController.java:42`
+- Admin - danh sach danh gia de kiem duyet — `admin/controller/AdminReviewController.java:34`
+- Admin - an/hien danh gia vi pham — `admin/controller/AdminReviewController.java:41`
+- Admin - danh sach giai dau — `admin/controller/AdminTournamentController.java:21`
+- Admin - doi trang thai giai dau — `admin/controller/AdminTournamentController.java:27`
+- Admin - danh sach tai khoan — `admin/controller/AdminUserController.java:23`
+- Admin - khoa/mo khoa tai khoan — `admin/controller/AdminUserController.java:29`
+- Admin - doi vai tro tai khoan — `admin/controller/AdminUserController.java:35`
+- Admin - xac minh ho so chu san — `admin/controller/AdminUserController.java:44`
+- Admin - danh sach san — `admin/controller/AdminVenueController.java:27`
+- Admin - duyet/tu choi san — `admin/controller/AdminVenueController.java:33`
+- Admin - tam an san vi pham — `admin/controller/AdminVenueController.java:41`
+- Admin - sua thong tin san — `admin/controller/AdminVenueController.java:47`
+- Admin - xoa san — `admin/controller/AdminVenueController.java:53`
+- Chatbot - kiem tra da bat Gemini chua — `ai/controller/AiController.java:28`
+- Chatbot - nhan cau hoi va tra loi (Gemini hoac tra loi du phong) — `ai/controller/AiController.java:40`
+- Chatbot - lich su chat cua nguoi dung — `ai/controller/AiController.java:48`
+- Dang ky tai khoan khach hang — `auth/controller/AuthController.java:31`
+- Dang nhap bang email + mat khau, tra token — `auth/controller/AuthController.java:38`
+- Dang nhap bang Google — `auth/controller/AuthController.java:46`
+- Quen mat khau - gui ma dat lai qua email — `auth/controller/AuthController.java:55`
+- Dat lai mat khau bang ma da gui — `auth/controller/AuthController.java:61`
+- Dang xuat - huy token — `auth/controller/AuthController.java:68`
+- Dat san (khach hang tao lich dat) — `booking/controller/BookingController.java:28`
+- Dat lich co dinh hang tuan — `booking/controller/BookingController.java:39`
+- Lich dat cua toi (khach hang) — `booking/controller/BookingController.java:48`
+- Lich dat cua cac san thuoc chu san — `booking/controller/BookingController.java:56`
+- Lich su thay doi cua mot lich dat — `booking/controller/BookingController.java:64`
+- Cac khung gio da co nguoi dat cua mot san (de an khi dat) — `booking/controller/BookingController.java:71`
+- Sua ghi chu lich dat — `booking/controller/BookingController.java:91`
+- Lay ma VietQR de khach chuyen coc — `booking/controller/BookingController.java:108`
+- Khach bao da chuyen khoan coc — `booking/controller/BookingController.java:115`
+- Chu san xac nhan da nhan coc — `booking/controller/BookingController.java:122`
+- Chu san bao chua nhan duoc coc — `booking/controller/BookingController.java:129`
+- Chu san danh dau da hoan tien — `booking/controller/BookingController.java:137`
+- Check-in - tim lich theo ten/SDT/ma lich — `booking/controller/OwnerCheckInController.java:21`
+- Check-in - danh dau khach da den — `booking/controller/OwnerCheckInController.java:27`
+- Check-in - huy check-in nham — `booking/controller/OwnerCheckInController.java:35`
+- Chu san dat ho khach goi dien/vang lai — `booking/controller/OwnerWalkInController.java:22`
+- Chu san dat ho nhieu khung gio mot lan — `booking/controller/OwnerWalkInController.java:33`
+- Thong tin chung cua trang web (lien he, cau hinh) — `common/controller/SiteController.java:46`
+- Danh sach anh da tai len — `common/controller/UploadController.java:63`
+- Tai anh len (anh san, san pham...) — `common/controller/UploadController.java:69`
+- Xoa anh da tai — `common/controller/UploadController.java:96`
+- Tra file anh cho trinh duyet — `common/controller/UploadController.java:107`
+- Khieu nai - gui khieu nai — `complaint/controller/ComplaintController.java:20`
+- Khieu nai - danh sach khieu nai cua toi — `complaint/controller/ComplaintController.java:26`
+- Khieu nai - khieu nai lien quan toi chu san — `complaint/controller/ComplaintController.java:33`
+- Khieu nai - xem tin nhan trao doi — `complaint/controller/ComplaintController.java:40`
+- Khieu nai - gui tin nhan trao doi — `complaint/controller/ComplaintController.java:47`
+- Admin - danh sach khieu nai — `complaint/controller/ComplaintController.java:53`
+- Admin - xu ly/tra loi khieu nai — `complaint/controller/ComplaintController.java:59`
+- Tran dau - danh sach — `match/controller/MatchController.java:25`
+- Tran dau - lich thi dau cua mot giai — `match/controller/MatchController.java:31`
+- Ban to chuc tao tran dau — `match/controller/MatchController.java:37`
+- Ban to chuc nhap ty so — `match/controller/MatchController.java:44`
+- Ban to chuc xoa tran — `match/controller/MatchController.java:53`
+- Ban to chuc tu dong xep lich thi dau — `match/controller/MatchController.java:61`
+- Tin tuc - danh sach — `news/controller/NewsController.java:24`
+- Tin tuc - chi tiet — `news/controller/NewsController.java:30`
+- Tin tuc - them — `news/controller/NewsController.java:36`
+- Tin tuc - sua — `news/controller/NewsController.java:42`
+- Tin tuc - xoa — `news/controller/NewsController.java:48`
+- Thong bao - danh sach cua toi — `notification/controller/NotificationController.java:20`
+- Thong bao - so chua doc — `notification/controller/NotificationController.java:26`
+- Thong bao - danh dau da doc — `notification/controller/NotificationController.java:32`
+- Thong bao - doc tat ca — `notification/controller/NotificationController.java:38`
+- Thong bao - xoa — `notification/controller/NotificationController.java:44`
+- Nhan bao co tu ngan hang de tu xac nhan da thanh toan — `payment/controller/BankWebhookController.java:35`
+- Thanh toan VNPay - kiem tra da cau hinh chua — `payment/controller/PaymentController.java:31`
+- Thanh toan VNPay - tao link thanh toan — `payment/controller/PaymentController.java:38`
+- Thanh toan VNPay - nhan ket qua khi khach quay lai — `payment/controller/PaymentController.java:52`
+- Thanh toan VNPay - IPN VNPay goi ve xac nhan — `payment/controller/PaymentController.java:65`
+- Ghi nhan thanh toan — `payment/controller/PaymentController.java:81`
+- Lich su thanh toan cua toi — `payment/controller/PaymentController.java:91`
+- Chi tiet mot thanh toan — `payment/controller/PaymentController.java:99`
+- Ghep keo - danh sach keo dang mo — `pickup/controller/PickupController.java:25`
+- Ghep keo - sua keo — `pickup/controller/PickupController.java:39`
+- Ghep keo - gan keo vao lich dat san — `pickup/controller/PickupController.java:46`
+- Ghep keo - chi tiet keo — `pickup/controller/PickupController.java:52`
+- Ghep keo - keo cua toi — `pickup/controller/PickupController.java:58`
+- Ghep keo - cac muc trinh do — `pickup/controller/PickupController.java:64`
+- Ghep keo - tao keo — `pickup/controller/PickupController.java:70`
+- Ghep keo - xin vao keo — `pickup/controller/PickupController.java:76`
+- Ghep keo - roi keo — `pickup/controller/PickupController.java:82`
+- Ghep keo - chu keo duyet/tu choi thanh vien — `pickup/controller/PickupController.java:89`
+- Ghep keo - dong/huy keo — `pickup/controller/PickupController.java:96`
+- Diem thuong - diem, hang thanh vien cua toi — `promotion/controller/LoyaltyController.java:23`
+- Diem thuong - voucher cua toi — `promotion/controller/LoyaltyController.java:30`
+- Diem thuong - doi diem lay voucher — `promotion/controller/LoyaltyController.java:36`
+- Gia - bang gia theo khung gio cua mot san — `promotion/controller/PricingController.java:33`
+- Gia - gia cua nhieu san — `promotion/controller/PricingController.java:41`
+- Gia - tinh tien mot lich (gia khung gio + voucher) — `promotion/controller/PricingController.java:48`
+- Chu san - xem quy tac gia — `promotion/controller/PricingController.java:60`
+- Chu san - them quy tac gia — `promotion/controller/PricingController.java:66`
+- Chu san - tao quy tac gia mac dinh — `promotion/controller/PricingController.java:74`
+- Chu san - sua quy tac gia — `promotion/controller/PricingController.java:83`
+- Chu san - xoa quy tac gia — `promotion/controller/PricingController.java:90`
+- Admin - doi soat voucher theo thang — `promotion/controller/VoucherSettlementController.java:25`
+- Admin - ghi nhan da chuyen tien voucher cho chu san — `promotion/controller/VoucherSettlementController.java:31`
+- Chu san - xem tien voucher SportEvent bu — `promotion/controller/VoucherSettlementController.java:38`
+- Cua hang - danh sach san pham — `shop/controller/ShopController.java:30`
+- Admin - nhac nho chu shop ve mat hang (admin chi quan ly, khong ban hang) — `shop/controller/ShopController.java:36`
+- Admin - go mat hang vi pham, bao ly do cho chu shop — `shop/controller/ShopController.java:43`
+- Chu san - san pham quay hang cua toi — `shop/controller/ShopController.java:50`
+- Chu san - them mat hang quay — `shop/controller/ShopController.java:56`
+- Chu san - sua mat hang quay — `shop/controller/ShopController.java:62`
+- Chu san - nhap/xuat kho — `shop/controller/ShopController.java:69`
+- Chu san - lich su nhap xuat kho — `shop/controller/ShopController.java:77`
+- Chu san - xoa mat hang — `shop/controller/ShopController.java:84`
+- Chu san - don quay cua khach — `shop/controller/ShopController.java:91`
+- Chu san - doi trang thai don quay — `shop/controller/ShopController.java:97`
+- Chu san - danh dau don da thu tien — `shop/controller/ShopController.java:104`
+- Dat hang (khach mua san pham) — `shop/controller/ShopController.java:111`
+- Cach thanh toan nguoi ban nhan (co nhan chuyen khoan khong) — `shop/controller/ShopController.java:121`
+- Khach bao da chuyen khoan don hang — `shop/controller/ShopController.java:127`
+- Ma VietQR chuyen khoan cho don hang — `shop/controller/ShopController.java:133`
+- Don hang cua toi — `shop/controller/ShopController.java:139`
+- Khach xac nhan da nhan hang — `shop/controller/ShopController.java:147`
+- Admin - tat ca don hang — `shop/controller/ShopController.java:153`
+- Mon the thao - danh sach — `sport/controller/SportController.java:24`
+- Mon the thao - them — `sport/controller/SportController.java:30`
+- Mon the thao - sua — `sport/controller/SportController.java:37`
+- Mon the thao - xoa — `sport/controller/SportController.java:45`
+- Doi - danh sach — `team/controller/TeamController.java:26`
+- Doi - doi cua toi — `team/controller/TeamController.java:32`
+- Doi - tao doi — `team/controller/TeamController.java:39`
+- Doi - sua doi — `team/controller/TeamController.java:49`
+- Doi - xoa doi — `team/controller/TeamController.java:59`
+- Giai dau - danh sach — `tournament/controller/TournamentController.java:24`
+- Giai dau - chi tiet — `tournament/controller/TournamentController.java:30`
+- Ban to chuc tao giai — `tournament/controller/TournamentController.java:36`
+- Ban to chuc sua giai — `tournament/controller/TournamentController.java:46`
+- Ban to chuc ghi tong ket, giai thuong — `tournament/controller/TournamentController.java:59`
+- Ban to chuc - giai cua toi — `tournament/controller/TournamentController.java:71`
+- Dang ky giai dau (khach dang ky doi) — `tournament/controller/TournamentController.java:78`
+- Giai da dang ky cua toi — `tournament/controller/TournamentController.java:88`
+- Ban to chuc - danh sach doi dang ky — `tournament/controller/TournamentController.java:95`
+- Huy dang ky giai — `tournament/controller/TournamentController.java:114`
+- Ban to chuc danh dau doi da dong le phi — `tournament/controller/TournamentController.java:121`
+- Giai dau - bang xep hang — `tournament/controller/TournamentController.java:131`
+- Gui yeu cau lam doi tac (chu san/ban to chuc) — `user/controller/RoleRequestController.java:26`
+- Yeu cau doi tac cua toi — `user/controller/RoleRequestController.java:32`
+- Huy yeu cau doi tac — `user/controller/RoleRequestController.java:38`
+- Admin - danh sach yeu cau doi tac — `user/controller/RoleRequestController.java:46`
+- Admin - so yeu cau dang cho — `user/controller/RoleRequestController.java:52`
+- Admin - duyet/tu choi yeu cau doi tac — `user/controller/RoleRequestController.java:58`
+- Ho so - xem thong tin cua toi — `user/controller/UserController.java:25`
+- Ho so - cap nhat thong tin — `user/controller/UserController.java:32`
+- Doi mat khau — `user/controller/UserController.java:41`
+- Chu san - cap nhat tai khoan ngan hang nhan coc — `user/controller/UserController.java:55`
+- Ban to chuc - yeu cau thue san cua toi — `venue/controller/OrganizerOpsController.java:21`
+- Ban to chuc - gui yeu cau thue san to chuc giai — `venue/controller/OrganizerOpsController.java:27`
+- Ban to chuc - huy yeu cau thue san — `venue/controller/OrganizerOpsController.java:33`
+- Chu san - danh sach gio da khoa — `venue/controller/OwnerOpsController.java:31`
+- Chu san - khoa gio/khoa ca ngay (bao tri) — `venue/controller/OwnerOpsController.java:39`
+- Chu san - mo khoa gio — `venue/controller/OwnerOpsController.java:45`
+- Chu san - danh gia cua khach ve san minh — `venue/controller/OwnerOpsController.java:52`
+- Chu san - tra loi danh gia — `venue/controller/OwnerOpsController.java:58`
+- Chu san - yeu cau thue san tu ban to chuc — `venue/controller/OwnerOpsController.java:64`
+- Chu san - duyet yeu cau thue san — `venue/controller/OwnerOpsController.java:70`
+- Chu san - tu choi yeu cau thue san — `venue/controller/OwnerOpsController.java:76`
+- Tim san - danh sach san (loc mon, tinh, gia) — `venue/controller/VenueController.java:27`
+- Chi tiet san — `venue/controller/VenueController.java:48`
+- Chu san - them san moi — `venue/controller/VenueController.java:54`
+- Chu san - sua san — `venue/controller/VenueController.java:64`
+- Chu san - xoa/ngung kinh doanh san — `venue/controller/VenueController.java:75`
+- Chu san - san cua toi — `venue/controller/VenueController.java:85`
+- San yeu thich - danh sach — `venue/controller/VenueFavoriteController.java:21`
+- San yeu thich - them — `venue/controller/VenueFavoriteController.java:27`
+- San yeu thich - bo — `venue/controller/VenueFavoriteController.java:34`
+- Danh gia - danh gia cua mot san — `venue/controller/VenueReviewController.java:23`
+- Danh gia - danh gia cua toi — `venue/controller/VenueReviewController.java:29`
+- Danh gia - khach viet danh gia sau khi choi — `venue/controller/VenueReviewController.java:35`
+
+## Frontend (giao dien)
+- Chatbot: gui cau hoi + lich su + trang dang mo len /api/ai/chat — `components/ChatWidget.jsx:111`
+- Chan trang theo vai tro: chua dang nhap hoac sai vai tro thi khong vao duoc — `components/ProtectedRoute.jsx:9`
+- Dang nhap thanh cong: luu nguoi dung vao bo nho chung cua ung dung — `context/AuthContext.jsx:73`
+- Dang xuat: xoa phien va goi API huy token — `context/AuthContext.jsx:79`
+- Admin quan ly cua hang: xem mat hang/don, nhac nho hoac go mat hang vi pham (khong tu ban) — `pages/admin/AdminManagementPage.jsx:337`
+- Quen mat khau: xin ma dat lai mat khau — `pages/auth/ForgotPasswordPage.jsx:80`
+- Dang nhap xong: luu tai khoan vao danh sach luu san va chuyen trang theo vai tro — `pages/auth/LoginPage.jsx:50`
+- Dang nhap: gui email + mat khau len /api/auth/login — `pages/auth/LoginPage.jsx:64`
+- Dang ky: kiem tra form roi gui len /api/auth/register — `pages/auth/RegisterPage.jsx:44`
+- Chu san check-in khach (quet QR / tim ma lich) — `pages/owner/OwnerCheckInPage.jsx:101`
+- Ghep keo: xin vao keo — `pages/public/PickupPage.jsx:155`
+- Ghep keo: tao/sua keo — `pages/public/PickupPage.jsx:161`
+- Dat hang: gui san pham, so luong, cach nhan len /api/shop/orders — `pages/public/ShopPage.jsx:99`
+- Dang ky giai dau: gui doi va hang muc len /api/tournaments/register — `pages/public/TournamentDetailPage.jsx:111`
+- Dat san: gui khung gio, san con, voucher len /api/bookings — `pages/public/VenueDetailPage.jsx:226`
+- Khach huy lich dat san — `pages/roles/CustomerDashboardPage.jsx:133`
+- Gui yeu cau lam doi tac (chu san / ban to chuc) — `pages/roles/PartnerRequestPage.jsx:62`
+- Doi diem lay voucher — `pages/roles/RewardsPage.jsx:30`
+- Luu phien dang nhap (token, vai tro) vao trinh duyet — `services/http.js:31`
+- Goi API backend: tu gan token dang nhap vao header Authorization — `services/http.js:76`
+- Chan nhap sai cho moi o nhap: o so chi nhan so, o dien thoai chi nhan so, o ho ten chi nhan chu — `utils/inputGuard.js:1`

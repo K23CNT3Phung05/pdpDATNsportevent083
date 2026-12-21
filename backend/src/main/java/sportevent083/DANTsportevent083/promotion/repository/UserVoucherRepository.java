@@ -12,4 +12,5 @@ public interface UserVoucherRepository extends JpaRepository<UserVoucher, Long> 
     Optional<UserVoucher> findByUsedBookingId(Long bookingId);
     boolean existsByUserIdAndSource(Long userId, String source);
     boolean existsByCode(String code);
+    List<UserVoucher> findByCampaignId(Long campaignId);
 }

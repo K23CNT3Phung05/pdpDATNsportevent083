@@ -1,3 +1,4 @@
+// Chi tiết sân: ảnh, giá theo khung giờ, chọn ngày giờ và sân con, áp voucher, đặt sân, đánh giá, kèo đang mở
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -12,6 +13,7 @@ import { useSite } from '../../utils/site';
 import { VenueMapButton } from '../../components/maps';
 import { useAuth } from '../../context/AuthContext';
 import { http } from '../../services/http';
+import { isName, isPhone } from '../../utils/inputGuard';
 import { venueImage, venueImageFallback } from '../../utils/sportImages';
 import { ymd } from '../../utils/date';
 
@@ -222,12 +224,13 @@ export default function VenueDetailPage() {
 
   const setField = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setError(''); };
 
+  // CN: Dat san: gui khung gio, san con, voucher len /api/bookings
   const submit = async (e) => {
     e.preventDefault();
     if (ownerPreview) return;
     if (!isAuthenticated) { navigate('/login', { state: { from: `/venues/${id}` } }); return; }
     if (!slot) { setError('Vui lòng chọn một khung giờ còn trống.'); return; }
-    if (!form.name.trim() || !/^0\d{9,10}$/.test(form.phone.trim())) { setError('Vui lòng nhập họ tên và số điện thoại hợp lệ (10–11 số, bắt đầu bằng 0).'); return; }
+    if (!isName(form.name) || !isPhone(form.phone)) { setError('Vui lòng nhập họ tên (chỉ chữ cái) và số điện thoại hợp lệ (10–11 số, bắt đầu bằng 0).'); return; }
     if (voucherCode && quote && !quote.voucherApplied) { setError(quote.voucherMessage || 'Mã giảm giá chưa áp dụng được cho lịch này.'); return; }
     setSubmitting(true);
     try {
@@ -606,7 +609,7 @@ export default function VenueDetailPage() {
                 <div className="stack" style={{ '--stack-gap': '12px' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                     <Field label="Họ tên" htmlFor="bk-name"><input id="bk-name" className="control" value={form.name} onChange={setField('name')} autoComplete="name" /></Field>
-                    <Field label="Số điện thoại" htmlFor="bk-phone"><div className="control-wrap"><Phone size={16} /><input id="bk-phone" className="control" type="tel" inputMode="tel" value={form.phone} onChange={setField('phone')} autoComplete="tel" placeholder="09xxxxxxxx" /></div></Field>
+                    <Field label="Số điện thoại" htmlFor="bk-phone"><div className="control-wrap"><Phone size={16} /><input id="bk-phone" className="control" type="tel" maxLength={13} value={form.phone} onChange={setField('phone')} autoComplete="tel" placeholder="09xxxxxxxx" /></div></Field>
                   </div>
                   <div>
                     <span className="field-label" style={{ display: 'block', marginBottom: 6 }}>Thanh toán</span>

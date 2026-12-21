@@ -58,7 +58,8 @@ public class RoleRequestService {
         request.setRequestedRole(body.requestedRole());
         request.setOrganizationName(body.organizationName().trim());
         request.setOrganizationAddress(trimOrNull(body.organizationAddress()));
-        request.setContactPhone(trimOrNull(body.contactPhone()) != null ? body.contactPhone().trim() : user.getPhone());
+        String contactPhone = sportevent083.DANTsportevent083.common.service.InputRules.phone(body.contactPhone(), "Số điện thoại liên hệ");
+        request.setContactPhone(contactPhone != null ? contactPhone : user.getPhone());
         request.setReason(body.reason().trim());
         RoleRequest saved = requests.save(request);
 

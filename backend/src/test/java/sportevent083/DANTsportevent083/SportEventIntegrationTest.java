@@ -587,13 +587,14 @@ class SportEventIntegrationTest {
                 .andExpect(jsonPath("$.customerName").value("Khach Goi Nuoc"))
                 .andExpect(jsonPath("$.deliveryNote").value("Them da"));
 
-        // 4. Tu lay tai quay -> khong gan san con
+        // 4. Tu lay tai quay -> van gan lich dat nhung khong mang ra san con
         mockMvc.perform(post("/api/shop/orders")
                         .header("Authorization", "Bearer " + customerToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"productId\":" + productId + ",\"quantity\":1,\"paymentMethod\":\"CASH\",\"pickupAtCounter\":true}"))
+                        .content("{\"productId\":" + productId + ",\"quantity\":1,\"paymentMethod\":\"CASH\",\"pickupAtCounter\":true,\"serveBookingId\":" + bookingId + "}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.servedBookingId").doesNotExist());
+                .andExpect(jsonPath("$.servedBookingId").value(bookingId))
+                .andExpect(jsonPath("$.courtName").doesNotExist());
 
         // 5. Nguoi khac khong the gan don vao lich dat cua khach
         String otherEmail = "drink_" + System.currentTimeMillis() + "@sportevent.vn";
@@ -610,6 +611,12 @@ class SportEventIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"productId\":" + productId + ",\"quantity\":1,\"paymentMethod\":\"CASH\",\"serveBookingId\":" + bookingId + "}"))
                 .andExpect(status().is4xxClientError());
+        // 5b. Chua dat san o san nay thi khong goi mon tai quay duoc
+        mockMvc.perform(post("/api/shop/orders")
+                        .header("Authorization", "Bearer " + otherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"productId\":" + productId + ",\"quantity\":1,\"paymentMethod\":\"CASH\",\"pickupAtCounter\":true}"))
+                .andExpect(status().isConflict());
 
         // 6. Chu san thay don kem san con can mang toi
         mockMvc.perform(get("/api/shop/owner/orders").header("Authorization", "Bearer " + ownerToken))
@@ -688,10 +695,21 @@ class SportEventIntegrationTest {
                         .content("{\"type\":\"ADJUST\",\"quantity\":12,\"note\":\"Kiem kho cuoi ngay\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stockQuantity").value(12));
+        // Goi mon tai quay can lich dat cua khach o san nay
+        MvcResult playRes = mockMvc.perform(post("/api/bookings")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"venueId":%d,"bookingDate":"%s","timeSlot":"19:00 - 20:30","customerName":"Khach Mua Nuoc",
+                                 "customerPhone":"0904000004","paymentMethod":"CASH"}
+                                """.formatted(venueId, LocalDate.now().plusDays(6))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long playId = objectMapper.readTree(playRes.getResponse().getContentAsString()).get("id").asLong();
         mockMvc.perform(post("/api/shop/orders")
                         .header("Authorization", "Bearer " + customerToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"productId\":" + productId + ",\"quantity\":2,\"paymentMethod\":\"CASH\",\"pickupAtCounter\":true}"))
+                        .content("{\"productId\":" + productId + ",\"quantity\":2,\"paymentMethod\":\"CASH\",\"pickupAtCounter\":true,\"serveBookingId\":" + playId + "}"))
                 .andExpect(status().isCreated());
         mockMvc.perform(get("/api/shop/owner/stock-movements?productId=" + productId).header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk())

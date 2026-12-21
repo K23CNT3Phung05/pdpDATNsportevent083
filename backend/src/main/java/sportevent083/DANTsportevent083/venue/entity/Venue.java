@@ -7,6 +7,7 @@ import lombok.Setter;
 
 import java.time.LocalDateTime;
 
+// CN: Bảng sân: địa chỉ, vị trí bản đồ, giá, khung giờ, sân con, trạng thái duyệt
 @Entity
 @Table(name = "venues")
 @Getter

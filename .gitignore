@@ -63,3 +63,8 @@ Thumbs.db
 
 # Uploaded images (runtime data)
 uploads/
+
+### Khoa Gemini rieng tung may ###
+backend/src/main/resources/gemini-local.properties
+### Mat khau ung dung Gmail rieng tung may ###
+backend/src/main/resources/mail-local.properties

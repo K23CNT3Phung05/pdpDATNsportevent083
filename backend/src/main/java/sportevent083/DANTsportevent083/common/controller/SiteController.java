@@ -43,6 +43,7 @@ public class SiteController {
         this.cancelBeforeHours = cancelBeforeHours;
     }
 
+    // CN: Thong tin chung cua trang web (lien he, cau hinh)
     @GetMapping("/api/public/site")
     public Site site() {
         List<Bank> banks = VietQr.BANKS.entrySet().stream().map(e -> new Bank(e.getKey(), e.getValue())).toList();

@@ -1,3 +1,4 @@
+// Ưu đãi & điểm thưởng: hạng thành viên, đổi điểm lấy voucher, voucher đang có
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -27,6 +28,7 @@ export default function RewardsPage() {
     try { await navigator.clipboard.writeText(code); toast.success('Đã sao chép mã', code); } catch { toast.info('Mã voucher', code); }
   };
 
+  // CN: Doi diem lay voucher
   const redeem = async () => {
     setRedeeming(true);
     try {

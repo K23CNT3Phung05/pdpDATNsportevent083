@@ -8,6 +8,7 @@ import lombok.Setter;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+// CN: Bảng giải đấu
 @Entity
 @Table(name = "tournaments")
 @Getter

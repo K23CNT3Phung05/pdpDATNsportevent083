@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+// CN: Nghiệp vụ admin duyệt và tạm ẩn sân
 @Service
 public class AdminVenueService {
 

@@ -71,10 +71,14 @@ export function Field({ label, hint, error, htmlFor, children }) {
 /** Accessible modal: Escape to close, scroll lock, focus moves into the dialog and back on close. */
 export function Modal({ open, onClose, title, children, footer, size }) {
   const dialogRef = useRef(null);
+  // Keep the latest onClose without re-running the effect: re-running it on every keystroke moved the cursor
+  // back to the first field while the user was typing.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     if (!open) return undefined;
     const previouslyFocused = document.activeElement;
-    const onKey = (event) => { if (event.key === 'Escape') onClose?.(); };
+    const onKey = (event) => { if (event.key === 'Escape') closeRef.current?.(); };
     const { overflow } = document.body.style;
     document.body.style.overflow = 'hidden';
     document.addEventListener('keydown', onKey);
@@ -87,7 +91,7 @@ export function Modal({ open, onClose, title, children, footer, size }) {
       document.removeEventListener('keydown', onKey);
       previouslyFocused?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   return createPortal(

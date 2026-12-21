@@ -48,6 +48,10 @@ public class UserVoucher {
     @Column(length = 30)
     private String source;
 
+    /** The admin promotion that issued this voucher, null for welcome gifts and point rewards. */
+    @Column(name = "campaign_id")
+    private Long campaignId;
+
     @Column(name = "points_spent")
     private Integer pointsSpent = 0;
 

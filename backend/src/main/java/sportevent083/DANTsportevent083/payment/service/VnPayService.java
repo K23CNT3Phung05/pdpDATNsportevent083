@@ -52,6 +52,7 @@ public class VnPayService {
                           long amount, String responseCode, String message) { }
 
     /** Signed URL that sends the customer to VNPay to pay what the booking owes now. */
+    // CN: Tao link thanh toan VNPay co chu ky HMAC
     public String createPaymentUrl(Long bookingId, String email, String clientIp) {
         if (!enabled()) throw new IllegalStateException("Cổng VNPay chưa được cấu hình.");
         Booking booking = bookingService.requireOnlinePayable(bookingId, email);
@@ -80,6 +81,7 @@ public class VnPayService {
      * Checks a callback from VNPay (same parameters for the browser return and the IPN) and, when it is a valid
      * successful payment, records it on the booking once.
      */
+    // CN: Kiem tra chu ky VNPay tra ve va cap nhat thanh toan
     public Outcome handleCallback(Map<String, String> params) {
         if (!enabled()) return new Outcome(false, false, false, null, null, 0, "99", "Cổng VNPay chưa được cấu hình.");
         String given = params.get("vnp_SecureHash");

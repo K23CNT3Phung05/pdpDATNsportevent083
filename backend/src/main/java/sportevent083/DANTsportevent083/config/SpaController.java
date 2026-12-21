@@ -12,6 +12,7 @@ public class SpaController {
 
     private static final String SEGMENT = "[^\\.]*";
 
+    // CN: Trả index.html cho các đường dẫn của giao diện React (F5 không bị 404)
     @GetMapping({
             "/",
             "/{first:^(?!api$)" + SEGMENT + "}",

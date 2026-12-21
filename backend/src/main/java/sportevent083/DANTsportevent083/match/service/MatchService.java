@@ -19,6 +19,7 @@ import sportevent083.DANTsportevent083.user.repository.UserRepository;
 import java.util.List;
 import java.util.stream.Collectors;
 
+// CN: Nghiệp vụ xếp lịch thi đấu, nhập kết quả, tính bảng xếp hạng
 @Service
 public class MatchService {
 

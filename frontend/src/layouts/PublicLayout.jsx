@@ -118,24 +118,17 @@ function AccountMenu() {
 function Footer() {
   const { role, accountPath } = useAuth();
   const site = useSite();
+  const hasContact = Boolean(site.hotline || site.email || site.zalo);
   return (
     <footer className="shell-footer">
-      <div className="container footer-grid">
+      <div className={`container footer-grid${hasContact ? ' has-contact' : ''}`}>
         <div>
           <Brand />
           <p className="muted" style={{ marginTop: 14, maxWidth: 320, fontSize: 14, lineHeight: 1.7 }}>
-            Nền tảng đặt sân, tổ chức giải đấu và mua sắm đồ thể thao cho cộng đồng phong trào Việt Nam.
+            Đặt sân theo giờ, ghép kèo tìm đồng đội, tham gia giải đấu và gọi nước ngay tại sân, tất cả trong một nơi cho người chơi thể thao phong trào.
           </p>
-          {!(site.hotline || site.email || site.zalo) && (
-            <p className="muted" style={{ marginTop: 10, fontSize: 13.5 }}>Cần hỗ trợ? Nhắn trợ lý ở góc phải màn hình, hoặc gọi trực tiếp chủ sân từ trang sân / lịch đặt của bạn.</p>
-          )}
-          {(site.hotline || site.email || site.zalo) && (
-            <div className="site-contact" style={{ marginTop: 12 }}>
-              {site.hotline && <a href={telLink(site.hotline)}><Phone size={14} style={{ verticalAlign: -2 }} /> Hotline hỗ trợ: <strong>{site.hotline}</strong></a>}
-              {site.zalo && <a href={zaloLink(site.zalo)} target="_blank" rel="noopener noreferrer"><MessageCircle size={14} style={{ verticalAlign: -2 }} /> Zalo: {site.zalo}</a>}
-              {site.email && <a href={`mailto:${site.email}`}><Mail size={14} style={{ verticalAlign: -2 }} /> {site.email}</a>}
-              {site.address && <span className="muted"><MapPin size={14} style={{ verticalAlign: -2 }} /> {site.address}</span>}
-            </div>
+          {!hasContact && (
+            <p className="muted" style={{ marginTop: 10, fontSize: 13.5 }}>Cần hỗ trợ? Nhắn trợ lý ở góc phải màn hình, hoặc gọi chủ sân ngay trên trang sân và lịch đặt của bạn.</p>
           )}
         </div>
         <div>
@@ -144,7 +137,7 @@ function Footer() {
             <li><Link to="/venues">Tìm sân gần bạn</Link></li>
             {role !== 'ORGANIZER' && <li><Link to="/ghep-keo">Ghép kèo tìm đồng đội</Link></li>}
             <li><Link to="/tournaments">Giải đấu đang mở</Link></li>
-            {role !== 'ORGANIZER' && <li><Link to="/shop">Cửa hàng</Link></li>}
+            {role !== 'ORGANIZER' && <li><Link to="/shop">Mua đồ tại sân & giao tận nhà</Link></li>}
             <li><Link to="/news">Tin thể thao</Link></li>
           </ul>
         </div>
@@ -163,17 +156,30 @@ function Footer() {
         <div>
           <h4>Tài khoản</h4>
           <ul>
-            {role && role !== 'CUSTOMER' ? <li><Link to={accountPath}>Tài khoản của tôi</Link></li> : <>
+            {!role ? <>
+              <li><Link to="/login">Đăng nhập</Link></li>
+              <li><Link to="/register">Tạo tài khoản</Link></li>
+              <li><Link to="/forgot-password">Quên mật khẩu</Link></li>
+            </> : role !== 'CUSTOMER' ? <li><Link to={accountPath}>Tài khoản của tôi</Link></li> : <>
               <li><Link to="/profile">Hồ sơ</Link></li>
-              <li><Link to="/my-bookings">Lịch đặt sân</Link></li>
+              <li><Link to="/my-bookings">Lịch đặt sân & hóa đơn</Link></li>
               <li><Link to="/rewards">Ưu đãi & điểm thưởng</Link></li>
             </>}
-            {!role && <li><Link to="/forgot-password">Quên mật khẩu</Link></li>}
           </ul>
         </div>
+        {hasContact && (
+          <div>
+            <h4>Hỗ trợ</h4>
+            <ul className="footer-contact">
+              {site.hotline && <li><a href={telLink(site.hotline)}><Phone size={14} /> {site.hotline}</a></li>}
+              {site.zalo && <li><a href={zaloLink(site.zalo)} target="_blank" rel="noopener noreferrer"><MessageCircle size={14} /> Zalo {site.zalo}</a></li>}
+              {site.email && <li><a href={`mailto:${site.email}`}><Mail size={14} /> {site.email}</a></li>}
+            </ul>
+          </div>
+        )}
       </div>
       <div className="container footer-bottom">
-        <span>© {new Date().getFullYear()} SportEvent · Đồ án tốt nghiệp</span>
+        <span>© {new Date().getFullYear()} SportEvent. Bảo lưu mọi quyền.</span>
         <span>Chơi nhiều hơn. Sống khỏe hơn.</span>
       </div>
     </footer>

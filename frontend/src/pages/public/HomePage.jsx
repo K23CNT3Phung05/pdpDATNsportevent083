@@ -321,7 +321,7 @@ export default function HomePage() {
           <div>
             <span className="eyebrow-tag"><Handshake size={14} /> Dành cho đối tác</span>
             <h2 className="h2" style={{ marginTop: 6 }}>Bạn có sân hoặc tổ chức giải?</h2>
-            <p className="muted" style={{ marginTop: 6 }}>Nhận đặt sân online, tự cài giá theo khung giờ, quản lý đội đăng ký và lệ phí — miễn phí trên SportEvent.</p>
+            <p className="muted" style={{ marginTop: 6 }}>Nhận đặt sân online, tự cài giá theo khung giờ, quản lý đội đăng ký và lệ phí. Đăng ký đối tác miễn phí, chỉ trả phí nhỏ trên lịch khách đặt qua app.</p>
           </div>
           <Link to={isAuthenticated ? '/partner' : '/register'} className="btn btn-primary btn-lg">Đăng ký đối tác <ArrowRight size={17} /></Link>
         </Reveal>

@@ -60,11 +60,13 @@ public class UploadController {
         this.users = users;
     }
 
+    // CN: Danh sach anh da tai len
     @GetMapping("/uploads/images")
     public ApiResponse<List<MediaImageResponse>> myImages(Authentication auth) {
         return ApiResponse.success("OK", images.findByOwnerIdOrderByCreatedAtDesc(me(auth).getId()).stream().map(UploadController::toResponse).toList());
     }
 
+    // CN: Tai anh len (anh san, san pham...)
     @PostMapping(value = "/uploads/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<MediaImageResponse> upload(Authentication auth, @RequestParam("file") MultipartFile file) throws IOException {
         User user = me(auth);
@@ -91,6 +93,7 @@ public class UploadController {
         return ApiResponse.success("Đã thêm ảnh vào kho", toResponse(images.save(image)));
     }
 
+    // CN: Xoa anh da tai
     @DeleteMapping("/uploads/images/{id}")
     public ApiResponse<Void> delete(Authentication auth, @PathVariable Long id) throws IOException {
         User user = me(auth);
@@ -101,6 +104,7 @@ public class UploadController {
         return ApiResponse.success("Đã xóa ảnh khỏi kho", null);
     }
 
+    // CN: Tra file anh cho trinh duyet
     @GetMapping("/files/images/{name:[0-9a-f\\-]{36}\\.(?:jpg|png|webp|gif)}")
     public ResponseEntity<Resource> image(@PathVariable String name) {
         Path file = imageDir.resolve(name).normalize();

@@ -14,6 +14,7 @@ import sportevent083.DANTsportevent083.venue.service.VenueService;
 import java.util.List;
 import java.util.Map;
 
+// CN: API sân: tìm kiếm, chi tiết, chủ sân thêm/sửa/ngừng kinh doanh
 @RestController
 @RequestMapping("/api/venues")
 public class VenueController {
@@ -24,6 +25,7 @@ public class VenueController {
         this.venueService = venueService;
     }
 
+    // CN: Tim san - danh sach san (loc mon, tinh, gia)
     @GetMapping
     public ResponseEntity<List<VenueResponse>> getApprovedVenues(
             @RequestParam(required = false) String sport,
@@ -44,11 +46,13 @@ public class VenueController {
                 .body(all.subList(from, to));
     }
 
+    // CN: Chi tiet san
     @GetMapping("/{id}")
     public ResponseEntity<VenueResponse> getVenueById(@PathVariable Long id) {
         return ResponseEntity.ok(venueService.getVenueById(id));
     }
 
+    // CN: Chu san - them san moi
     @PostMapping
     public ResponseEntity<VenueResponse> createVenue(
             Authentication authentication,
@@ -58,6 +62,7 @@ public class VenueController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    // CN: Chu san - sua san
     @PutMapping("/{id}")
     public ResponseEntity<VenueResponse> updateVenue(
             Authentication authentication,
@@ -68,6 +73,7 @@ public class VenueController {
         return ResponseEntity.ok(response);
     }
 
+    // CN: Chu san - xoa/ngung kinh doanh san
     @DeleteMapping("/{id}")
     public ResponseEntity<Map<String, String>> deleteVenue(
             Authentication authentication,
@@ -77,6 +83,7 @@ public class VenueController {
         return ResponseEntity.ok(Map.of("message", "Đã lưu trữ sân. Lịch sử đặt sân được giữ nguyên."));
     }
 
+    // CN: Chu san - san cua toi
     @GetMapping("/my-venues")
     public ResponseEntity<List<VenueResponse>> getMyVenues(Authentication authentication) {
         String email = requireAuthenticatedUser(authentication);

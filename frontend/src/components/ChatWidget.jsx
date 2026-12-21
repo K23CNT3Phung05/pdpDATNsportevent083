@@ -64,8 +64,6 @@ export default function ChatWidget() {
   const role = authRole || 'GUEST';
   const location = useLocation();
   const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState(null); // { available, geminiConfigured, model } from /ai/status
-  const [lastProvider, setLastProvider] = useState(null);
   const [messages, setMessages] = useState(() => greet(role));
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -93,12 +91,6 @@ export default function ChatWidget() {
     setMessages(greet(role));
   }, [role]);
 
-  useEffect(() => {
-    if (!open || status) return;
-    http.get('/ai/status', { auth: false })
-      .then((s) => setStatus(s?.data ?? s))
-      .catch(() => setStatus({ available: false }));
-  }, [open, status]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -108,6 +100,7 @@ export default function ChatWidget() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, messages, sending]);
 
+  // CN: Chatbot: gui cau hoi + lich su + trang dang mo len /api/ai/chat
   const send = async (raw) => {
     const question = raw.trim();
     if (!question || sending) return;
@@ -120,7 +113,6 @@ export default function ChatWidget() {
       const res = await http.post('/ai/chat', { message: question, history, page: location.pathname, ...(me ? { lat: me.lat, lng: me.lng } : {}) });
       const data = res?.data ?? res;
       const answer = String(data?.answer || '').trim();
-      setLastProvider(data?.provider || null);
       setMessages((m) => [...m, { from: 'bot', text: answer || 'Mình chưa nhận được câu trả lời, bạn hỏi lại giúp mình nhé.', error: !answer }]);
     } catch (e) {
       const busy = e?.status === 429;
@@ -131,14 +123,8 @@ export default function ChatWidget() {
     }
   };
 
-  const restart = () => { setMessages(greet(role)); setLastProvider(null); setInput(''); };
+  const restart = () => { setMessages(greet(role)); setInput(''); };
 
-  const gemini = status?.geminiConfigured;
-  const statusText = !status ? 'Đang kết nối…'
-    : !status.available ? 'Chưa kết nối máy chủ'
-      : gemini && lastProvider === 'LOCAL' ? 'Gemini chưa phản hồi · đang trả lời dự phòng'
-        : gemini ? `Kết nối Google Gemini · ${status.model}`
-          : 'Chế độ dự phòng · chưa có khóa Gemini';
   const close = () => setOpen(false);
   const fresh = messages.length === 1;
 
@@ -148,10 +134,7 @@ export default function ChatWidget() {
         <div className="chatw-box" role="dialog" aria-label={`Chat với ${NAME}`}>
           <div className="chatw-head">
             <span className="chatw-avatar"><Sparkles size={18} /></span>
-            <div style={{ minWidth: 0 }}>
-              <strong>{NAME}</strong>
-              <small className={status && (!status.available || !gemini || lastProvider === 'LOCAL') ? 'is-off' : ''}>● {statusText}</small>
-            </div>
+            <strong style={{ minWidth: 0, flex: 1 }}>{NAME}</strong>
             {!fresh && <button type="button" className="chatw-x" aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới" onClick={restart}><RotateCcw size={16} /></button>}
             <button type="button" className="chatw-x" aria-label="Đóng chat" onClick={close}><X size={18} /></button>
           </div>

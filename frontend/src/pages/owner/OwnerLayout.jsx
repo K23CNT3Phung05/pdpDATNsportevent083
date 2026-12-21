@@ -126,7 +126,8 @@ export default function OwnerLayout() {
       if (!window.confirm(`Xóa “${p.name}” khỏi quầy${p.venueName ? ` ${p.venueName}` : ''}? Khách sẽ không gọi được món này nữa; các đơn đã bán vẫn được giữ trong doanh thu.`)) return;
       run(() => http.delete(`/shop/owner/products/${p.id}`), `Đã xóa “${p.name}” khỏi quầy`);
     },
-    orderStep: (o, status) => run(() => http.put(`/shop/owner/orders/${o.id}/status`, { status }), 'Đã cập nhật đơn quầy'),
+    orderStep: (o, status, extra = {}) => run(() => http.put(`/shop/owner/orders/${o.id}/status`, { status, ...extra }), 'Đã cập nhật đơn hàng'),
+    orderRefund: (o) => run(() => http.put(`/shop/owner/orders/${o.id}/payment`, { paymentStatus: 'REFUNDED' }), 'Đã ghi nhận hoàn tiền cho khách'),
     orderPaid: (o) => run(() => http.put(`/shop/owner/orders/${o.id}/payment`, { paymentStatus: 'SUCCESS' }), 'Đã ghi nhận thanh toán'),
     block: (venue, date, timeSlot = 'ALL', courtNo = '') => { setFormError(''); setBlockForm({ venue, date, timeSlot, courtNo: courtNo ? String(courtNo) : '', reason: '' }); },
     walkIn: (venue, date, timeSlot, courtNo = '') => {
@@ -196,11 +197,11 @@ export default function OwnerLayout() {
   const saveProduct = async (e) => {
     e.preventDefault(); setFormError('');
     const d = productForm.data;
-    const body = { ...d, venueId: Number(d.venueId), price: Number(d.price), stockQuantity: Number(d.stockQuantity), fulfillmentType: 'ON_SITE' };
+    const body = { ...d, venueId: Number(d.venueId), price: Number(d.price), stockQuantity: Number(d.stockQuantity), category: String(d.category || '').trim() || 'Nước uống', fulfillmentType: d.fulfillmentType === 'DELIVERY' ? 'DELIVERY' : 'ON_SITE' };
     setBusy(true);
     try {
       if (productForm.id) await http.put(`/shop/owner/products/${productForm.id}`, body); else await http.post('/shop/owner/products', body);
-      toast.success(productForm.id ? 'Đã cập nhật mặt hàng' : 'Đã thêm mặt hàng vào quầy');
+      toast.success(productForm.id ? 'Đã cập nhật mặt hàng' : 'Đã thêm mặt hàng vào shop của sân');
       setProductForm(null); await load();
     } catch (err) { setFormError(err.message); } finally { setBusy(false); }
   };
@@ -347,7 +348,7 @@ export default function OwnerLayout() {
               </Field>
               <div className="stack" style={{ '--stack-gap': '12px' }}>
                 <Field label="Số điện thoại liên hệ sân" hint="Khách gọi/nhắn Zalo số này. Để trống sẽ dùng số trong hồ sơ của bạn.">
-                  <input className="control" type="tel" maxLength={20} value={vf.contactPhone || ''} onChange={setVf('contactPhone')} placeholder={data?.profile?.phone || '09xxxxxxxx'} />
+                  <input className="control" type="tel" maxLength={13} value={vf.contactPhone || ''} onChange={setVf('contactPhone')} placeholder={data?.profile?.phone || '09xxxxxxxx'} />
                 </Field>
                 <Field label="Đặt cọc giữ chỗ" hint={data?.profile?.bankAccountNo ? `Khách chuyển cọc vào ${data.profile.bankName} ••••${String(data.profile.bankAccountNo).slice(-4)} bằng VietQR.` : 'Khai báo tài khoản ngân hàng ở Hồ sơ kinh doanh để bật đặt cọc.'}>
                   <select className="control" value={vf.depositPercent || 0} onChange={setVf('depositPercent')} disabled={!data?.profile?.bankAccountNo}>
@@ -441,8 +442,8 @@ export default function OwnerLayout() {
                 </select>
               </Field>
             )}
-            <Field label="Tên khách"><input className="control" required maxLength={120} autoFocus value={walkInForm.customerName} onChange={(e) => setWalkInForm({ ...walkInForm, customerName: e.target.value })} placeholder="VD: Anh Minh" /></Field>
-            <Field label="Số điện thoại khách"><input type="tel" className="control" required inputMode="tel" pattern="[+0-9 .]{9,16}" value={walkInForm.customerPhone} onChange={(e) => setWalkInForm({ ...walkInForm, customerPhone: e.target.value })} placeholder="09xx xxx xxx" /></Field>
+            <Field label="Tên khách"><input className="control" required maxLength={120} autoFocus autoComplete="name" value={walkInForm.customerName} onChange={(e) => setWalkInForm({ ...walkInForm, customerName: e.target.value })} placeholder="VD: Anh Minh" /></Field>
+            <Field label="Số điện thoại khách"><input type="tel" className="control" required maxLength={13} pattern="[+0-9 .]{10,13}" value={walkInForm.customerPhone} onChange={(e) => setWalkInForm({ ...walkInForm, customerPhone: e.target.value })} placeholder="09xx xxx xxx" /></Field>
             <Field label="Ghi chú" hint="Không bắt buộc"><input className="control" maxLength={400} value={walkInForm.note} onChange={(e) => setWalkInForm({ ...walkInForm, note: e.target.value })} placeholder="VD: Đội công ty, cần mượn bóng" /></Field>
             <label className="row" style={{ '--row-gap': '8px', fontSize: 14 }}>
               <input type="checkbox" checked={walkInForm.paid} onChange={(e) => setWalkInForm({ ...walkInForm, paid: e.target.checked })} /> Khách đã trả tiền
@@ -456,14 +457,23 @@ export default function OwnerLayout() {
         {pf && (
           <form id="product-form" className="stack" style={{ '--stack-gap': '12px' }} onSubmit={saveProduct}>
             {formError && <Alert tone="danger">{formError}</Alert>}
-            <Field label="Bán tại quầy của sân">
+            <Field label="Shop của sân" hint="Mỗi sân có shop riêng: sân bóng đá bán đồ bóng đá, sân cầu lông bán đồ cầu lông, cộng thêm nước, đồ ăn và món bạn tự thêm.">
               <select className="control" required value={pf.venueId} onChange={setPf('venueId')}>
                 {activeVenues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
               </select>
             </Field>
-            <Field label="Tên mặt hàng"><input className="control" required value={pf.name} onChange={setPf('name')} placeholder="Nước suối, thuê vợt, khăn lạnh..." /></Field>
+            <Field label="Tên mặt hàng"><input className="control" required maxLength={150} value={pf.name} onChange={setPf('name')} placeholder="Nước suối, ống cầu lông, băng keo cổ chân..." /></Field>
+            <Field label="Cách bán">
+              <div className="segmented" role="group" style={{ display: 'flex' }}>
+                <button type="button" style={{ flex: 1 }} aria-pressed={pf.fulfillmentType !== 'DELIVERY'} onClick={() => setProductForm({ ...productForm, data: { ...pf, fulfillmentType: 'ON_SITE' } })}>Bán tại quầy — mang ra sân con</button>
+                <button type="button" style={{ flex: 1 }} aria-pressed={pf.fulfillmentType === 'DELIVERY'} onClick={() => setProductForm({ ...productForm, data: { ...pf, fulfillmentType: 'DELIVERY' } })}>Giao tận nhà</button>
+              </div>
+            </Field>
             <div className="form-grid-2">
-              <Field label="Danh mục"><select className="control" value={pf.category} onChange={setPf('category')}>{PRODUCT_CATS.map((c) => <option key={c}>{c}</option>)}</select></Field>
+              <Field label="Danh mục" hint="Chọn gợi ý hoặc tự gõ danh mục mới">
+                <input className="control" list="product-cats" required maxLength={60} value={pf.category} onChange={setPf('category')} />
+                <datalist id="product-cats">{[...new Set([activeVenues.find((v) => String(v.id) === String(pf.venueId))?.sportName, ...PRODUCT_CATS].filter(Boolean))].map((c) => <option key={c} value={c} />)}</datalist>
+              </Field>
               <Field label="Thương hiệu"><input className="control" value={pf.brand || ''} onChange={setPf('brand')} /></Field>
               <Field label="Giá bán (đ)"><input className="control" type="number" min="0" step="1000" required value={pf.price} onChange={setPf('price')} /></Field>
               <Field label="Tồn kho"><input className="control" type="number" min="0" required value={pf.stockQuantity} onChange={setPf('stockQuantity')} /></Field>

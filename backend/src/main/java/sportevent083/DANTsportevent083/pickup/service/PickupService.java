@@ -163,6 +163,7 @@ public class PickupService {
     /* ------------------------------------------------------------------ host actions */
 
     @Transactional
+    // CN: Xu ly tao keo ghep doi
     public GameView create(String email, CreateRequest req) {
         User host = user(email);
         if (req == null) throw new IllegalArgumentException("Thiếu thông tin kèo.");

@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 import sportevent083.DANTsportevent083.payment.entity.PaymentMethod;
 import sportevent083.DANTsportevent083.payment.entity.PaymentStatus;
 
+// CN: Bảng đơn hàng shop: món, số lượng, tiền, cách nhận, phí ship, vận chuyển, trạng thái
 @Entity
 @Table(name = "shop_orders")
 @Getter
@@ -98,6 +99,45 @@ public class Order {
 
     @Column(name = "delivery_note", length = 200)
     private String deliveryNote;
+
+    /** When the customer pressed "Tôi đã chuyển khoản"; the shop then checks its account. */
+    @Column(name = "transfer_claimed_at")
+    private LocalDateTime transferClaimedAt;
+
+    /** Home delivery: the shop that sells is the one that ships. Who carries it and the waybill / shipper phone. */
+    @Column(length = 40)
+    private String carrier;
+
+    @Column(name = "tracking_code", length = 60)
+    private String trackingCode;
+
+    @Column(name = "shipped_at")
+    private LocalDateTime shippedAt;
+
+    /** Shipping fee the customer paid, already inside totalAmount. */
+    @Column(name = "shipping_fee")
+    private Double shippingFee;
+
+    /** Where the customer pinned the delivery and the road distance from the shop it was priced on. */
+    @Column(name = "delivery_lat")
+    private Double deliveryLat;
+
+    @Column(name = "delivery_lng")
+    private Double deliveryLng;
+
+    @Column(name = "distance_km")
+    private Double distanceKm;
+
+    /** Delivery window promised when the order was placed. */
+    @Column(name = "expected_from")
+    private java.time.LocalDate expectedFrom;
+
+    @Column(name = "expected_to")
+    private java.time.LocalDate expectedTo;
+
+    /** Why the shop cancelled, e.g. a delivery that failed. */
+    @Column(name = "cancel_reason", length = 200)
+    private String cancelReason;
 
     public FulfillmentType resolvedFulfillmentType() {
         if (fulfillmentType != null) return fulfillmentType;

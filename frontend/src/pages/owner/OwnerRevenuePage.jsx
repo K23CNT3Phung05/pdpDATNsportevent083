@@ -3,7 +3,8 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { CalendarRange, ChevronLeft, ChevronRight, Clock3, Download, ShoppingBag, Ticket, TrendingDown, TrendingUp, Users } from 'lucide-react';
 import { http, unwrap } from '../../services/http';
 import { ColumnChart, WeekHourHeatmap } from '../../components/charts';
-import { Button, formatVnd } from '../../components/ui';
+import { Button, Modal, formatVnd } from '../../components/ui';
+import { TransferQr } from '../admin/PlatformSettlements';
 import { revenueFor, slotRange, today, ymd } from './ownerShared';
 
 const GRAINS = [['day', 'Theo ngày'], ['month', 'Theo tháng'], ['year', 'Theo năm']];
@@ -75,11 +76,16 @@ export default function OwnerRevenuePage() {
   const venueId = venue ? Number(venue) : undefined;
   const { y, m } = cursor;
   const [voucherMonths, setVoucherMonths] = useState([]);
+  const [fees, setFees] = useState(null);
   useEffect(() => {
-    http.get('/owner/voucher-settlements').then((r) => setVoucherMonths(unwrap(r) || [])).catch(() => setVoucherMonths([]));
+    http.get('/owner/platform-fees').then((r) => setFees(unwrap(r))).catch(() => setFees(null));
+    http.get('/owner/settlements').then((r) => setVoucherMonths(unwrap(r) || [])).catch(() => setVoucherMonths([]));
   }, []);
-  const voucherDue = voucherMonths.reduce((s, x) => s + Number(x.dueAmount || 0), 0);
-  const voucherPaid = voucherMonths.reduce((s, x) => s + Number(x.settledAmount || 0), 0);
+  // Monthly settlement with SportEvent: platform fee owed minus voucher discounts SportEvent paid for.
+  const openMonths = voucherMonths.filter((x) => x.status === 'OPEN' && x.direction !== 'NONE');
+  const youOwe = openMonths.filter((x) => x.direction === 'OWNER_PAYS').reduce((s, x) => s + (x.net - x.settledNet), 0);
+  const owedToYou = openMonths.filter((x) => x.direction === 'PLATFORM_PAYS').reduce((s, x) => s + (x.settledNet - x.net), 0);
+  const [payMonth, setPayMonth] = useState(null);
 
   const step = (dir) => setCursor(({ y: cy, m: cm }) => {
     if (grain !== 'day') return { y: cy + dir, m: cm };
@@ -264,24 +270,47 @@ export default function OwnerRevenuePage() {
           </section>
           <section className="card card-pad stack" style={{ '--stack-gap': '10px' }}>
             <div>
-              <h2 className="h3"><Ticket size={17} style={{ display: 'inline', verticalAlign: -3, marginRight: 6 }} />SportEvent bù voucher</h2>
-              <p className="muted" style={{ fontSize: 13 }}>Khách được giảm bằng voucher SportEvent, SportEvent trả lại bạn phần giảm đó. Lịch hoàn tất được đối soát và chuyển khoản vào tài khoản ngân hàng của bạn đầu tháng sau.</p>
+              <h2 className="h3"><Ticket size={17} style={{ display: 'inline', verticalAlign: -3, marginRight: 6 }} />Đối soát với SportEvent</h2>
+              <p className="muted" style={{ fontSize: 13 }}>
+                SportEvent thu {fees ? `${fees.bookingFeePercent}%` : 'một phần'} tiền sân của lịch khách đặt qua app (lịch bạn tự nhập cho khách vãng lai không tính) và {fees ? `${fees.shopFeePercent}%` : 'một phần'} đơn hàng shop (không tính phí ship).
+                Tiền voucher SportEvent giảm cho khách của bạn được trừ vào đó; cuối tháng chỉ chuyển phần chênh lệch.
+              </p>
             </div>
             <div className="row" style={{ '--row-gap': '10px' }}>
-              <div className={`stat-tile${voucherDue ? ' tone-warn' : ''}`} style={{ flex: 1 }}><small>Chờ SportEvent chuyển</small><strong>{formatVnd(voucherDue)}</strong></div>
-              <div className="stat-tile tone-ok" style={{ flex: 1 }}><small>Đã nhận</small><strong>{formatVnd(voucherPaid)}</strong></div>
+              <div className={`stat-tile${youOwe ? ' tone-warn' : ''}`} style={{ flex: 1 }}><small>Bạn cần chuyển SportEvent</small><strong>{formatVnd(youOwe)}</strong></div>
+              <div className={`stat-tile${owedToYou ? ' tone-ok' : ''}`} style={{ flex: 1 }}><small>SportEvent sẽ chuyển bạn</small><strong>{formatVnd(owedToYou)}</strong></div>
             </div>
-            {voucherMonths.length === 0 ? <p className="muted" style={{ fontSize: 13.5 }}>Chưa có lịch hoàn tất nào dùng voucher SportEvent.</p> : voucherMonths.slice(0, 4).map((x) => {
+            {voucherMonths.length === 0 ? <p className="muted" style={{ fontSize: 13.5 }}>Chưa có lịch qua app hay đơn hàng hoàn tất nào.</p> : voucherMonths.slice(0, 4).map((x) => {
               const [yy, mm] = String(x.month).split('-');
+              const rest = x.net - x.settledNet;
+              const open = x.status === 'OPEN' && x.direction !== 'NONE';
               return (
-                <div key={x.month} className="todo-row">
-                  <span style={{ flex: 1, minWidth: 0 }}><b>Tháng {Number(mm)}/{yy}</b><br /><small className="muted">{x.bookingCount} lịch dùng voucher · {x.dueAmount ? `còn chờ ${formatVnd(x.dueAmount)}` : `đã nhận${x.settledAt ? ` ${new Date(x.settledAt).toLocaleDateString('vi-VN')}` : ''}`}</small></span>
-                  <span className={`badge ${x.dueAmount ? 'badge-warn' : 'badge-ok'}`}>{x.dueAmount ? 'Chờ đối soát' : 'Đã nhận'}</span>
-                  <strong>{formatVnd(x.amount)}</strong>
+                <div key={x.month} className="todo-row" style={{ flexWrap: 'wrap' }}>
+                  <span style={{ flex: 1, minWidth: 0 }}><b>Tháng {Number(mm)}/{yy}</b><br />
+                    <small className="muted">Phí {formatVnd(x.bookingFee + x.shopFee)} · voucher −{formatVnd(x.voucherAmount)}{x.status === 'SETTLED' && x.settledAt ? ` · đối soát ${new Date(x.settledAt).toLocaleDateString('vi-VN')}` : ''}</small></span>
+                  <span className={`badge ${!open ? 'badge-ok' : x.direction === 'OWNER_PAYS' ? 'badge-warn' : 'badge-info'}`}>{!open ? 'Đã đối soát' : x.direction === 'OWNER_PAYS' ? 'Bạn cần chuyển' : 'Chờ SportEvent chuyển'}</span>
+                  <strong>{formatVnd(Math.abs(rest))}</strong>
+                  {open && x.direction === 'OWNER_PAYS' && <Button size="sm" variant="soft" onClick={() => setPayMonth(x)}>Mã QR chuyển phí</Button>}
                 </div>
               );
             })}
           </section>
+          <Modal open={!!payMonth} onClose={() => setPayMonth(null)} title={payMonth ? `Chuyển phí nền tảng tháng ${payMonth.month.slice(5)}/${payMonth.month.slice(0, 4)}` : ''}>
+            {payMonth && (
+              <div className="row" style={{ '--row-gap': '18px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                {payMonth.qrPayload ? <TransferQr payload={payMonth.qrPayload} name={`VietQR-phi-${payMonth.month}`} /> : null}
+                <div className="stack" style={{ '--stack-gap': '6px', flex: 1, minWidth: 200 }}>
+                  <span>Số tiền: <b>{formatVnd(payMonth.net - payMonth.settledNet)}</b></span>
+                  <span>Ngân hàng: <b>{payMonth.payToBank || '—'}</b></span>
+                  <span>Số tài khoản: <b>{payMonth.payToAccountNo || '—'}</b></span>
+                  <span>Chủ tài khoản: <b>{payMonth.payToAccountName || '—'}</b></span>
+                  <span>Nội dung: <b>{payMonth.transferContent}</b></span>
+                  {!payMonth.qrPayload && <small className="muted">SportEvent chưa khai báo tài khoản nhận phí. Vui lòng liên hệ hỗ trợ.</small>}
+                  <small className="muted">Admin xác nhận khi tiền về, tháng này sẽ chuyển sang “Đã đối soát”.</small>
+                </div>
+              </div>
+            )}
+          </Modal>
         </div>
       </div>
 

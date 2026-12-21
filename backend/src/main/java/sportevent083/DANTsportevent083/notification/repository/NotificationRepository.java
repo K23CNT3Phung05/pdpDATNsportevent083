@@ -9,5 +9,5 @@ public interface NotificationRepository extends JpaRepository<UserNotification, 
     List<UserNotification> findTop50ByUserIdOrderByCreatedAtDesc(Long userId);
     Optional<UserNotification> findByIdAndUserId(Long id, Long userId);
     List<UserNotification> findByUserIdAndReadFalse(Long userId);
-    long countByUserIdAndReadFalse(Long userId);
+    List<UserNotification> findByUserId(Long userId);
 }

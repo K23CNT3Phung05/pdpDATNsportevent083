@@ -32,12 +32,6 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
                                       @org.springframework.data.repository.query.Param("from") java.time.LocalDate from,
                                       @org.springframework.data.repository.query.Param("to") java.time.LocalDate to);
 
-    /** All completed bookings with a voucher discount at these venues (owner's view of the settlement). */
-    @org.springframework.data.jpa.repository.Query("select b from Booking b where b.discountAmount > 0 and b.status = :status"
-            + " and b.venueId in :venueIds order by b.bookingDate desc, b.id desc")
-    List<Booking> findVoucherBookingsAtVenues(@org.springframework.data.repository.query.Param("status") BookingStatus status,
-                                              @org.springframework.data.repository.query.Param("venueIds") java.util.Collection<Long> venueIds);
-
     List<Booking> findByStatusAndBookingDate(BookingStatus status, LocalDate date);
 
     List<Booking> findByStatus(BookingStatus status);

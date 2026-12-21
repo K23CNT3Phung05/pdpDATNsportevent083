@@ -1,3 +1,4 @@
+// Thông báo nổi góc màn hình (thành công / lỗi) dùng chung toàn app
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react';
 

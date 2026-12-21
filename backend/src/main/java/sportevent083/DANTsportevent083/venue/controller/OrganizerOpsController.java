@@ -18,16 +18,19 @@ public class OrganizerOpsController {
         this.ops = ops;
     }
 
+    // CN: Ban to chuc - yeu cau thue san cua toi
     @GetMapping("/rental-requests")
     public List<RentalView> mine(Authentication auth) {
         return ops.organizerRentals(auth.getName());
     }
 
+    // CN: Ban to chuc - gui yeu cau thue san to chuc giai
     @PostMapping("/rental-requests")
     public List<RentalView> request(Authentication auth, @RequestBody RentalRequest request) {
         return ops.requestRental(auth.getName(), request);
     }
 
+    // CN: Ban to chuc - huy yeu cau thue san
     @PutMapping("/rental-requests/{id}/cancel")
     public RentalView cancel(Authentication auth, @PathVariable Long id) {
         return ops.cancelRental(auth.getName(), id);

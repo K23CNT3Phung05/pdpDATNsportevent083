@@ -11,6 +11,9 @@
 --   admin_logs thành activity_logs (cột log_type); thêm khóa ngoại. Tổng cộng 30 bảng.
 -- Cập nhật 19/12/2026: voucher SportEvent do nền tảng chi trả: venues.accepts_platform_vouchers (chủ sân
 --   tự chọn tham gia), bookings.voucher_settled_at (ngày SportEvent đã chuyển tiền bù voucher cho chủ sân).
+-- Cập nhật 21/12/2026: phí nền tảng và đối soát hằng tháng (platform_settings, monthly_settlements),
+--   chiến dịch voucher khuyến mãi (voucher_campaigns, user_vouchers.campaign_id), giao hàng tính phí theo
+--   khoảng cách (shop_orders: tọa độ nhận, khoảng cách, phí giao, đơn vị vận chuyển, mã vận đơn). Tổng cộng 33 bảng.
 -- ============================================================================
 --
 -- CÁCH DÙNG
@@ -26,7 +29,7 @@
 --   * Cấu trúc bảng khớp đúng với entity, nên khi ứng dụng chạy với
 --     spring.jpa.hibernate.ddl-auto=update sẽ không phải sửa thêm gì.
 --   * Các bảng liên kết với nhau qua cột *_id (ghi ở chú thích từng bảng).
---     Cuối script tạo 52 FOREIGN KEY cho các cột này (trừ activity_logs.actor_id) (ON DELETE RESTRICT; riêng
+--     Cuối script tạo 54 FOREIGN KEY cho các cột này (trừ activity_logs.actor_id) (ON DELETE RESTRICT; riêng
 --     matches.team1_id/team2_id là ON DELETE SET NULL vì trận đấu lưu sẵn tên đội).
 --   * Ứng dụng KHÔNG tự tạo dữ liệu: mọi tài khoản, sân, lịch đặt... đều lấy từ script này.
 --     Sân con (venues.court_names) được chia theo môn ở cuối phần nạp dữ liệu.
@@ -104,6 +107,9 @@ DROP TABLE IF EXISTS `pickup_members`;
 DROP TABLE IF EXISTS `complaint_messages`;
 DROP TABLE IF EXISTS `booking_logs`;    -- bảng cũ, đã gộp vào activity_logs
 DROP TABLE IF EXISTS `stock_movements`;
+DROP TABLE IF EXISTS `platform_settings`;
+DROP TABLE IF EXISTS `monthly_settlements`;
+DROP TABLE IF EXISTS `voucher_campaigns`;
 
 -- ============================================================================
 -- PHẦN 1. CẤU TRÚC BẢNG
@@ -438,6 +444,7 @@ create table user_vouchers (
     used_at datetime(6),
     used_booking_id bigint,
     user_id bigint not null,
+    campaign_id bigint,
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 alter table user_vouchers
@@ -592,6 +599,18 @@ create table shop_orders (
     served_booking_id bigint,
     customer_name varchar(120),
     delivery_note varchar(200),
+    -- Giao tận nơi: vị trí ghim của khách, khoảng cách từ sân, phí giao, ngày nhận dự kiến, vận chuyển.
+    delivery_lat double,
+    delivery_lng double,
+    distance_km double,
+    shipping_fee double,
+    expected_from date,
+    expected_to date,
+    carrier varchar(40),
+    tracking_code varchar(60),
+    shipped_at datetime(6),
+    transfer_claimed_at datetime(6),
+    cancel_reason varchar(200),
     primary key (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 alter table shop_orders
@@ -790,6 +809,65 @@ create table stock_movements (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 create index idx_stock_movements_product
    on stock_movements (product_id);
+
+-- ----------------------------------------------------------------------------
+-- 10. PHÍ NỀN TẢNG, ĐỐI SOÁT VÀ VOUCHER KHUYẾN MÃI
+-- ----------------------------------------------------------------------------
+
+-- 31. platform_settings: Cấu hình một dòng (id = 1): phần trăm phí nền tảng trên tiền sân và tiền đơn hàng,
+--    tài khoản nhận tiền của SportEvent dùng để tạo mã VietQR khi chủ sân chuyển phí.
+create table platform_settings (
+    id bigint not null,
+    booking_fee_percent double not null,
+    shop_fee_percent double not null,
+    bank_bin varchar(12),
+    bank_account_no varchar(30),
+    bank_account_name varchar(80),
+    updated_at datetime(6),
+    primary key (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 32. monthly_settlements: Đối soát từng tháng của một chủ sân: phí nền tảng phải trả trừ tiền voucher SportEvent
+--    đã bù; net_amount > 0 là chủ sân chuyển cho SportEvent, < 0 là SportEvent chuyển cho chủ sân.
+--    Liên kết: owner_id -> users.id
+create table monthly_settlements (
+    id bigint not null auto_increment,
+    owner_id bigint not null,
+    settle_month varchar(7) not null,
+    booking_count integer,
+    booking_base double,
+    booking_fee_percent double,
+    booking_fee double,
+    shop_base double,
+    shop_fee_percent double,
+    shop_fee double,
+    voucher_amount double,
+    net_amount double,
+    settled_at datetime(6),
+    settled_by varchar(120),
+    primary key (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+alter table monthly_settlements
+   add constraint uk_settlement_owner_month unique (owner_id, settle_month);
+
+-- 33. voucher_campaigns: Đợt phát voucher khuyến mãi của quản trị viên cho mọi khách, theo hạng thành viên
+--    hoặc danh sách email; mỗi voucher phát ra là một dòng user_vouchers có campaign_id.
+create table voucher_campaigns (
+    id bigint not null auto_increment,
+    title varchar(120) not null,
+    discount_type enum ('AMOUNT','PERCENT') not null,
+    discount_value double not null,
+    max_discount double,
+    min_spend double,
+    expires_at datetime(6) not null,
+    audience enum ('ALL','TIER','EMAILS') not null,
+    tier varchar(12),
+    issued_count integer not null,
+    created_by varchar(120),
+    created_at datetime(6) not null,
+    revoked_at datetime(6),
+    primary key (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
 -- PHẦN 2. DỮ LIỆU MẪU
@@ -1327,7 +1405,7 @@ INSERT INTO `price_rules` (`id`,`active`,`created_at`,`days_of_week`,`end_time`,
 (51,1,'2026-12-06 16:45:55.195505','1,2,3,4,5','21:00:00','Cao điểm buổi tối',10,'17:00:00',18),
 (52,1,'2026-12-06 16:45:55.195505','6,7',NULL,'Ưu đãi cuối tuần',-10,NULL,18);
 
--- products: 10 dòng
+-- products: 44 dòng
 INSERT INTO `products` (`id`,`active`,`brand`,`category`,`created_at`,`description`,`fulfillment_type`,`image_url`,`name`,`owner_id`,`price`,`stock_quantity`,`updated_at`,`venue_id`) VALUES
 (1,1,'Yonex','Cầu lông','2026-12-06 16:45:55.064358','Vợt tấn công uy lực, trợ lực tốt, trọng lượng 4U G5 chính hãng.','DELIVERY','https://images.unsplash.com/photo-1626224583764-f87db24ac4ea?auto=format&fit=crop&w=700&q=80','Vợt Cầu Lông Yonex Astrox 77 Pro',NULL,3450000,20,'2026-12-06 16:45:55.064358',NULL),
 (2,1,'Joola','Pickleball','2026-12-06 16:45:55.069772','Mặt sợi carbon nhám tạo xoáy vượt trội, lõi polymer 16mm.','DELIVERY','https://images.unsplash.com/photo-1554068865-24cecd4e34b8?auto=format&fit=crop&w=700&q=80','Vợt Pickleball Joola Ben Johns Hyperion',NULL,4200000,15,'2026-12-06 16:45:55.069772',NULL),
@@ -1339,6 +1417,42 @@ INSERT INTO `products` (`id`,`active`,`brand`,`category`,`created_at`,`descripti
 (8,1,'Quầy sân','Nước uống','2026-12-06 16:45:55.081249','Bù nước nhanh sau buổi tập.','ON_SITE','https://images.unsplash.com/photo-1622483767028-3f66f32aef97?auto=format&fit=crop&w=700&q=80','Nước điện giải',2,18000,24,'2026-12-06 16:45:55.081249',6),
 (9,1,'Quầy sân','Đồ ăn','2026-12-06 16:45:55.081249','Bữa nhẹ tiện lợi trước hoặc sau trận.','ON_SITE','https://images.unsplash.com/photo-1528735602780-2552fd46c7af?auto=format&fit=crop&w=700&q=80','Bánh mì sandwich',2,30000,16,'2026-12-06 16:45:55.081249',6),
 (10,1,'Quầy sân','Đồ ăn','2026-12-06 16:45:55.081249','Phần 2 quả, phù hợp dùng sau khi chơi thể thao.','ON_SITE','https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?auto=format&fit=crop&w=700&q=80','Chuối nạp năng lượng',2,12000,30,'2026-12-06 16:45:55.081249',6);
+-- Dụng cụ, phụ kiện theo từng môn và thêm đồ ăn, nước điện giải tại quầy (20/12/2026)
+INSERT INTO `products` (`id`,`active`,`brand`,`category`,`created_at`,`description`,`fulfillment_type`,`image_url`,`name`,`owner_id`,`price`,`stock_quantity`,`updated_at`,`venue_id`) VALUES
+(11,1,'Thành Công','Cầu lông','2026-12-20 13:50:00.000000','Cầu lông vũ tốc độ 77, bay ổn định, dùng cho sân trong nhà.','DELIVERY','https://images.unsplash.com/photo-1521537634581-0dced2fee2ef?auto=format&fit=crop&w=700&q=80','Ống cầu lông lông vũ 12 quả',NULL,260000,60,'2026-12-20 13:50:00.000000',NULL),
+(12,1,'Yonex','Cầu lông','2026-12-20 13:50:00.000000','Quấn cán mỏng, thấm mồ hôi, chống trơn tay.','DELIVERY','https://images.unsplash.com/photo-1521537634581-0dced2fee2ef?auto=format&fit=crop&w=700&q=80','Quấn cán vợt cầu lông (3 cái)',NULL,90000,80,'2026-12-20 13:50:00.000000',NULL),
+(13,1,'Yonex','Cầu lông','2026-12-20 13:50:00.000000','Dây cước 0,66 mm bền, trợ lực tốt, đủ căng một vợt.','DELIVERY','https://images.unsplash.com/photo-1521537634581-0dced2fee2ef?auto=format&fit=crop&w=700&q=80','Cuộn dây cước cầu lông 10 m',NULL,150000,50,'2026-12-20 13:50:00.000000',NULL),
+(14,1,'Wilson','Tennis','2026-12-20 13:50:00.000000','Mặt vợt rộng dễ trúng bóng, nặng khoảng 280 g, đã căng dây.','DELIVERY','https://images.unsplash.com/photo-1617883861744-13b534e3b928?auto=format&fit=crop&w=700&q=80','Vợt tennis người mới 100 inch²',NULL,1650000,15,'2026-12-20 13:50:00.000000',NULL),
+(15,1,'Wilson','Tennis','2026-12-20 13:50:00.000000','Bóng có áp lực, nảy đều trên sân cứng.','DELIVERY','https://images.unsplash.com/photo-1595435934249-5df7ed86e1c0?auto=format&fit=crop&w=700&q=80','Hộp bóng tennis 4 quả',NULL,180000,50,'2026-12-20 13:50:00.000000',NULL),
+(16,1,'Wilson','Tennis','2026-12-20 13:50:00.000000','Quấn cán thấm mồ hôi, cầm vợt chắc tay.','DELIVERY','https://images.unsplash.com/photo-1617883861744-13b534e3b928?auto=format&fit=crop&w=700&q=80','Quấn cán vợt tennis (3 cái)',NULL,120000,50,'2026-12-20 13:50:00.000000',NULL),
+(17,1,'Joola','Pickleball','2026-12-20 13:50:00.000000','Mặt composite, nặng khoảng 230 g, dễ kiểm soát bóng.','DELIVERY','https://images.unsplash.com/photo-1599474924187-334a4ae5bd3c?auto=format&fit=crop&w=700&q=80','Vợt pickleball composite người mới',NULL,750000,25,'2026-12-20 13:50:00.000000',NULL),
+(18,1,'Joola','Pickleball','2026-12-20 13:50:00.000000','Bóng 40 lỗ cứng, bền khi chơi sân ngoài trời.','DELIVERY','https://images.unsplash.com/photo-1599474924187-334a4ae5bd3c?auto=format&fit=crop&w=700&q=80','Bộ 4 bóng pickleball ngoài trời',NULL,220000,40,'2026-12-20 13:50:00.000000',NULL),
+(19,1,'Động Lực','Bóng đá','2026-12-20 13:50:00.000000','Bóng ít nảy cho sân futsal trong nhà.','DELIVERY','https://images.unsplash.com/photo-1551958219-acbc608c6377?auto=format&fit=crop&w=700&q=80','Bóng đá futsal số 4',NULL,420000,30,'2026-12-20 13:50:00.000000',NULL),
+(20,1,'Động Lực','Bóng đá','2026-12-20 13:50:00.000000','Mút bắt bóng dày, quai dán cổ tay.','DELIVERY','https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=700&q=80','Găng tay thủ môn có đệm ngón',NULL,320000,25,'2026-12-20 13:50:00.000000',NULL),
+(21,1,'Động Lực','Bóng đá','2026-12-20 13:50:00.000000','Bảo vệ ống chân khi va chạm, kèm tất giữ.','DELIVERY','https://images.unsplash.com/photo-1606925797300-0b35e9d1794e?auto=format&fit=crop&w=700&q=80','Bọc ống đồng bóng đá (đôi)',NULL,120000,50,'2026-12-20 13:50:00.000000',NULL),
+(22,1,'Molten','Bóng rổ','2026-12-20 13:50:00.000000','Bám tay tốt, dùng được sân trong nhà và ngoài trời.','DELIVERY','https://images.unsplash.com/photo-1519861531473-9200262188bf?auto=format&fit=crop&w=700&q=80','Bóng rổ da tổng hợp số 7',NULL,650000,20,'2026-12-20 13:50:00.000000',NULL),
+(23,1,'Molten','Bóng rổ','2026-12-20 13:50:00.000000','Bơm hai chiều cho bóng rổ, bóng đá, bóng chuyền.','DELIVERY','https://images.unsplash.com/photo-1546519638-68e109498ffc?auto=format&fit=crop&w=700&q=80','Bơm bóng tay kèm 2 kim',NULL,90000,60,'2026-12-20 13:50:00.000000',NULL),
+(24,1,'Mikasa','Bóng chuyền','2026-12-20 13:50:00.000000','Da PU mềm, đỡ đau tay khi đệm bóng.','DELIVERY','https://images.unsplash.com/photo-1592656094267-764a45160876?auto=format&fit=crop&w=700&q=80','Bóng chuyền thi đấu size 5',NULL,590000,20,'2026-12-20 13:50:00.000000',NULL),
+(25,1,'Mikasa','Bóng chuyền','2026-12-20 13:50:00.000000','Đệm mút dày, bảo vệ gối khi đỡ bóng ngã người.','DELIVERY','https://images.unsplash.com/photo-1612872087720-bb876e2e67d1?auto=format&fit=crop&w=700&q=80','Băng bảo vệ gối bóng chuyền (đôi)',NULL,180000,40,'2026-12-20 13:50:00.000000',NULL),
+(26,1,'Double Fish','Bóng bàn','2026-12-20 13:50:00.000000','Cốt vợt ALL, mặt gai úp, hợp người mới tập.','DELIVERY','https://images.unsplash.com/photo-1611251135345-18c56206b863?auto=format&fit=crop&w=700&q=80','Bộ vợt bóng bàn 2 cây kèm 3 bóng',NULL,350000,25,'2026-12-20 13:50:00.000000',NULL),
+(27,1,'Double Fish','Bóng bàn','2026-12-20 13:50:00.000000','Bóng thi đấu đường kính 40 mm.','DELIVERY','https://images.unsplash.com/photo-1609710228159-0fa9bd7c0827?auto=format&fit=crop&w=700&q=80','Hộp bóng bàn 40+ 3 sao (6 quả)',NULL,120000,40,'2026-12-20 13:50:00.000000',NULL),
+(28,1,'Speedo','Bơi lội','2026-12-20 13:50:00.000000','Kính ôm mặt, chống mờ và tia UV.','DELIVERY','https://images.unsplash.com/photo-1530549387789-4c1017266635?auto=format&fit=crop&w=700&q=80','Kính bơi chống mờ',NULL,220000,30,'2026-12-20 13:50:00.000000',NULL),
+(29,1,'Speedo','Bơi lội','2026-12-20 13:50:00.000000','Giữ tóc gọn, bảo vệ tóc khỏi nước clo.','DELIVERY','https://images.unsplash.com/photo-1600965962361-9035dbfd1c50?auto=format&fit=crop&w=700&q=80','Mũ bơi silicon',NULL,120000,30,'2026-12-20 13:50:00.000000',NULL),
+(30,1,'Peri','Bi-a','2026-12-20 13:50:00.000000','Giúp cơ trượt đều trên tay cầu.','DELIVERY','https://images.unsplash.com/photo-1575553939928-d03b21323afe?auto=format&fit=crop&w=700&q=80','Găng tay bi-a 3 ngón',NULL,70000,40,'2026-12-20 13:50:00.000000',NULL),
+(31,1,'Peri','Bi-a','2026-12-20 13:50:00.000000','Tán đầu cơ trước mỗi lượt để không trượt cơ.','DELIVERY','https://images.unsplash.com/photo-1575553939928-d03b21323afe?auto=format&fit=crop&w=700&q=80','Hộp phấn bi-a 12 viên',NULL,60000,40,'2026-12-20 13:50:00.000000',NULL),
+(32,1,'Titleist','Golf','2026-12-20 13:50:00.000000','Bóng 2 lớp, bền, dùng cho sân tập.','DELIVERY','https://images.unsplash.com/photo-1587174486073-ae5e5cff23aa?auto=format&fit=crop&w=700&q=80','Hộp 12 bóng golf tập luyện',NULL,450000,20,'2026-12-20 13:50:00.000000',NULL),
+(33,1,'Titleist','Golf','2026-12-20 13:50:00.000000','Găng tay trái, bám gậy, thoáng khí.','DELIVERY','https://images.unsplash.com/photo-1535131749006-b7f58c99034b?auto=format&fit=crop&w=700&q=80','Găng tay golf da tổng hợp',NULL,250000,25,'2026-12-20 13:50:00.000000',NULL),
+(34,1,'Nike','Chạy bộ','2026-12-20 13:50:00.000000','Đệm gót êm, lưới thoáng khí, hợp chạy hằng ngày.','DELIVERY','https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=700&q=80','Giày chạy bộ đế êm',NULL,1890000,20,'2026-12-20 13:50:00.000000',NULL),
+(35,1,'Nike','Chạy bộ','2026-12-20 13:50:00.000000','Vải nhanh khô, quai chỉnh được.','DELIVERY','https://images.unsplash.com/photo-1588850561407-ed78c282e89b?auto=format&fit=crop&w=700&q=80','Mũ lưỡi trai chạy bộ thoáng khí',NULL,250000,40,'2026-12-20 13:50:00.000000',NULL),
+(36,1,'Lock&Lock','Phụ kiện','2026-12-20 13:50:00.000000','Inox 2 lớp, giữ lạnh 12 giờ, nắp chống tràn.','DELIVERY','https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=700&q=80','Bình nước giữ nhiệt thể thao 750ml',NULL,190000,60,'2026-12-20 13:50:00.000000',NULL),
+(37,1,'Quầy sân','Nước uống','2026-12-20 13:50:00.000000','Chai 500ml, bù muối khoáng khi ra nhiều mồ hôi.','ON_SITE','https://images.unsplash.com/photo-1622483767028-3f66f32aef97?auto=format&fit=crop&w=700&q=80','Nước điện giải vị chanh muối',2,15000,40,'2026-12-20 13:50:00.000000',6),
+(38,1,'Quầy sân','Nước uống','2026-12-20 13:50:00.000000','Chai 500ml, bù nước nhanh cho trận dài.','ON_SITE','https://images.unsplash.com/photo-1600271886742-f049cd451bba?auto=format&fit=crop&w=700&q=80','Nước điện giải vị cam',2,18000,30,'2026-12-20 13:50:00.000000',6),
+(39,1,'Quầy sân','Nước uống','2026-12-20 13:50:00.000000','Bình nước suối lớn, kèm cốc giấy.','ON_SITE','https://images.unsplash.com/photo-1548839140-29a749e1cf4d?auto=format&fit=crop&w=700&q=80','Bình nước 1,5L cho cả đội',2,20000,20,'2026-12-20 13:50:00.000000',6),
+(40,1,'Quầy sân','Đồ ăn','2026-12-20 13:50:00.000000','Mì nước nấu tại quầy với trứng và xúc xích.','ON_SITE','https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=700&q=80','Mì trứng xúc xích',2,35000,20,'2026-12-20 13:50:00.000000',6),
+(41,1,'Quầy sân','Đồ ăn','2026-12-20 13:50:00.000000','Ức gà nướng, cơm trắng, rau; nhiều đạm, hợp ăn sau buổi đá.','ON_SITE','https://images.unsplash.com/photo-1532550907401-a500c9a57435?auto=format&fit=crop&w=700&q=80','Cơm gà nướng',2,50000,12,'2026-12-20 13:50:00.000000',6),
+(42,1,'Quầy sân','Đồ ăn','2026-12-20 13:50:00.000000','Trái cây theo mùa cắt sẵn, phần cho 2 người.','ON_SITE','https://images.unsplash.com/photo-1619566636858-adf3ef46400b?auto=format&fit=crop&w=700&q=80','Đĩa trái cây',2,35000,12,'2026-12-20 13:50:00.000000',6),
+(43,1,'Quầy sân','Bóng đá','2026-12-20 13:50:00.000000','Tất cổ cao, đế có hạt cao su chống trượt trong giày.','ON_SITE','https://images.unsplash.com/photo-1606925797300-0b35e9d1794e?auto=format&fit=crop&w=700&q=80','Tất bóng đá chống trơn',2,50000,30,'2026-12-20 13:50:00.000000',6),
+(44,1,'Quầy sân','Bóng đá','2026-12-20 13:50:00.000000','Cuộn 3,8 cm × 10 m, cố định cổ chân trước trận.','ON_SITE','https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=700&q=80','Băng keo thể thao quấn cổ chân',2,40000,30,'2026-12-20 13:50:00.000000',6);
 
 -- role_requests: 2 dòng
 INSERT INTO `role_requests` (`id`,`admin_note`,`contact_phone`,`created_at`,`organization_address`,`organization_name`,`reason`,`requested_role`,`reviewed_at`,`reviewed_by`,`status`,`tax_code`,`user_id`) VALUES
@@ -1741,6 +1855,8 @@ ALTER TABLE `venue_reviews` ADD CONSTRAINT `fk_venue_reviews_booking_id` FOREIGN
 ALTER TABLE `venue_reviews` ADD CONSTRAINT `fk_venue_reviews_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE `venue_reviews` ADD CONSTRAINT `fk_venue_reviews_venue_id` FOREIGN KEY (`venue_id`) REFERENCES `venues` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE `venues` ADD CONSTRAINT `fk_venues_owner_id` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `monthly_settlements` ADD CONSTRAINT `fk_monthly_settlements_owner_id` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE `user_vouchers` ADD CONSTRAINT `fk_user_vouchers_campaign_id` FOREIGN KEY (`campaign_id`) REFERENCES `voucher_campaigns` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
 SET FOREIGN_KEY_CHECKS = @OLD_FOREIGN_KEY_CHECKS;
 SET UNIQUE_CHECKS = @OLD_UNIQUE_CHECKS;

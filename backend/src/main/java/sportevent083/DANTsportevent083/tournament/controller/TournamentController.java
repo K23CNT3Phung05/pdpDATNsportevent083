@@ -11,6 +11,7 @@ import sportevent083.DANTsportevent083.tournament.service.TournamentService;
 
 import java.util.List;
 
+// CN: API giải đấu: xem, ban tổ chức tạo/sửa, đội đăng ký, duyệt, lệ phí
 @RestController
 @RequestMapping("/api/tournaments")
 public class TournamentController {
@@ -21,16 +22,19 @@ public class TournamentController {
         this.tournamentService = tournamentService;
     }
 
+    // CN: Giai dau - danh sach
     @GetMapping
     public ResponseEntity<List<TournamentResponse>> getApprovedTournaments() {
         return ResponseEntity.ok(tournamentService.getApprovedTournaments());
     }
 
+    // CN: Giai dau - chi tiet
     @GetMapping("/{id}")
     public ResponseEntity<TournamentResponse> getTournamentById(@PathVariable Long id) {
         return ResponseEntity.ok(tournamentService.getTournamentById(id));
     }
 
+    // CN: Ban to chuc tao giai
     @PostMapping
     public ResponseEntity<TournamentResponse> createTournament(
             Authentication authentication,
@@ -40,6 +44,7 @@ public class TournamentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    // CN: Ban to chuc sua giai
     @PutMapping("/{id}")
     public ResponseEntity<TournamentResponse> updateTournament(
             Authentication authentication,
@@ -52,6 +57,7 @@ public class TournamentController {
     public record AwardsRequest(String champion, String runnerUp, String thirdPlace, String topScorer,
                                 String bestPlayer, String note, Boolean complete) { }
 
+    // CN: Ban to chuc ghi tong ket, giai thuong
     @PutMapping("/{id}/awards")
     public ResponseEntity<TournamentResponse> saveAwards(
             Authentication authentication,
@@ -63,12 +69,14 @@ public class TournamentController {
         return ResponseEntity.ok(tournamentService.saveAwards(id, email, awards, !Boolean.FALSE.equals(request.complete())));
     }
 
+    // CN: Ban to chuc - giai cua toi
     @GetMapping("/my-tournaments")
     public ResponseEntity<List<TournamentResponse>> getMyTournaments(Authentication authentication) {
         String email = requireAuthenticatedUser(authentication);
         return ResponseEntity.ok(tournamentService.getMyTournaments(email));
     }
 
+    // CN: Dang ky giai dau (khach dang ky doi)
     @PostMapping("/register")
     public ResponseEntity<TournamentRegistrationResponse> registerTeam(
             Authentication authentication,
@@ -78,12 +86,14 @@ public class TournamentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    // CN: Giai da dang ky cua toi
     @GetMapping("/my-registrations")
     public ResponseEntity<List<TournamentRegistrationResponse>> getMyRegistrations(Authentication authentication) {
         String email = requireAuthenticatedUser(authentication);
         return ResponseEntity.ok(tournamentService.getMyRegistrations(email));
     }
 
+    // CN: Ban to chuc - danh sach doi dang ky
     @GetMapping("/{id}/registrations")
     public ResponseEntity<List<TournamentRegistrationResponse>> getRegistrationsByTournament(
             Authentication authentication,
@@ -102,12 +112,14 @@ public class TournamentController {
     }
 
     /** The team withdraws its own registration before the list is locked. */
+    // CN: Huy dang ky giai
     @DeleteMapping("/registrations/{regId}")
     public ResponseEntity<Void> withdrawRegistration(Authentication authentication, @PathVariable Long regId) {
         tournamentService.withdrawRegistration(regId, requireAuthenticatedUser(authentication));
         return ResponseEntity.noContent().build();
     }
 
+    // CN: Ban to chuc danh dau doi da dong le phi
     @PatchMapping("/registrations/{regId}/payment-status")
     public ResponseEntity<TournamentRegistrationResponse> updateRegistrationPaymentStatus(
             Authentication authentication,
@@ -117,6 +129,7 @@ public class TournamentController {
         return ResponseEntity.ok(tournamentService.updateRegistrationPaymentStatus(regId, email, request.paymentStatus()));
     }
 
+    // CN: Giai dau - bang xep hang
     @GetMapping("/{id}/standings")
     public ResponseEntity<List<StandingRowDTO>> getStandings(@PathVariable Long id) {
         return ResponseEntity.ok(tournamentService.getStandings(id));

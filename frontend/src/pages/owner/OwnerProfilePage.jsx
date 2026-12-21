@@ -74,9 +74,9 @@ export default function OwnerProfilePage() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 18, alignItems: 'start' }}>
         <form className="card card-pad stack" onSubmit={saveMe}>
           <h2 className="h3">Người đại diện</h2>
-          <Field label="Họ và tên"><input className="control" required maxLength={100} value={me.fullName} onChange={(e) => setMe({ ...me, fullName: e.target.value })} /></Field>
+          <Field label="Họ và tên"><input className="control" required maxLength={100} autoComplete="name" value={me.fullName} onChange={(e) => setMe({ ...me, fullName: e.target.value })} /></Field>
           <Field label="Email đăng nhập"><input type="email" className="control" required value={me.email} onChange={(e) => setMe({ ...me, email: e.target.value })} /></Field>
-          <Field label="Số điện thoại" hint="Khách thấy số này khi cần liên hệ sân"><input type="tel" className="control" value={me.phone} onChange={(e) => setMe({ ...me, phone: e.target.value })} /></Field>
+          <Field label="Số điện thoại" hint="Khách thấy số này khi cần liên hệ sân"><input type="tel" maxLength={13} className="control" value={me.phone} onChange={(e) => setMe({ ...me, phone: e.target.value })} /></Field>
           <div><Button type="submit" variant="soft" icon={UserRound} loading={saving === 'me'}>Lưu thông tin</Button></div>
         </form>
         <form className="card card-pad stack" onSubmit={changePassword}>

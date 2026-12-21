@@ -88,6 +88,12 @@ export default function NotificationBell() {
     try { await http.put('/notifications/read-all'); } catch (error) { toast.error('Không cập nhật được thông báo', error.message); refresh(); }
   };
 
+  const removeAll = async () => {
+    if (!window.confirm(`Xóa tất cả ${items.length} thông báo? Không khôi phục được.`)) return;
+    setItems([]);
+    try { await http.delete('/notifications'); } catch (error) { toast.error('Không xóa được thông báo', error.message); refresh(); }
+  };
+
   const remove = async (id) => {
     setItems((list) => list.filter((item) => item.id !== id));
     try { await http.delete(`/notifications/${id}`); } catch (error) { toast.error('Không xóa được thông báo', error.message); refresh(); }
@@ -110,15 +116,21 @@ export default function NotificationBell() {
       </button>
 
       {open && (
-        <section className="menu notif-panel" aria-label="Danh sách thông báo">
+        <section className="menu notif-panel" aria-label="Danh sách thông báo"
+          // Phones: the bell is not at the screen edge, so pin the panel to both edges just under it.
+          style={typeof window !== 'undefined' && window.innerWidth < 600 && ref.current
+            ? { position: 'fixed', left: 12, right: 12, width: 'auto', top: ref.current.getBoundingClientRect().bottom + 8 } : undefined}>
           <header className="notif-head">
             <div>
               <strong style={{ fontSize: 15 }}>Thông báo</strong>
               <div className="muted" style={{ fontSize: 12 }}>{unread ? `${unread} chưa đọc` : 'Bạn đã xem hết'}</div>
             </div>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={markAll} disabled={!unread}>
-              <CheckCheck size={15} /> Đọc tất cả
-            </button>
+            {/* One corner button: read everything first, then the same spot clears the list. */}
+            {unread > 0 ? (
+              <button type="button" className="btn btn-soft btn-sm" onClick={markAll}><CheckCheck size={15} /> Đọc tất cả</button>
+            ) : items.length > 0 ? (
+              <button type="button" className="btn btn-sm notif-clear" onClick={removeAll}><Trash2 size={15} /> Xóa tất cả</button>
+            ) : null}
           </header>
           {supported && permission !== 'granted' && (
             <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--line)' }}>

@@ -28,6 +28,7 @@ public class OwnerOpsController {
         this.reviews = reviews;
     }
 
+    // CN: Chu san - danh sach gio da khoa
     @GetMapping("/blocks")
     public List<BlockView> blocks(Authentication auth,
                                   @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -35,37 +36,44 @@ public class OwnerOpsController {
         return ops.listBlocks(auth.getName(), from, to);
     }
 
+    // CN: Chu san - khoa gio/khoa ca ngay (bao tri)
     @PostMapping("/blocks")
     public BlockView addBlock(Authentication auth, @RequestBody BlockRequest request) {
         return ops.addBlock(auth.getName(), request);
     }
 
+    // CN: Chu san - mo khoa gio
     @DeleteMapping("/blocks/{id}")
     public ResponseEntity<Map<String, String>> removeBlock(Authentication auth, @PathVariable Long id) {
         ops.removeBlock(auth.getName(), id);
         return ResponseEntity.ok(Map.of("message", "Đã mở lại khung giờ."));
     }
 
+    // CN: Chu san - danh gia cua khach ve san minh
     @GetMapping("/reviews")
     public List<VenueReviewResponse> reviews(Authentication auth) {
         return reviews.getOwnerReviews(auth.getName());
     }
 
+    // CN: Chu san - tra loi danh gia
     @PutMapping("/reviews/{id}/reply")
     public VenueReviewResponse reply(Authentication auth, @PathVariable Long id, @RequestBody Map<String, String> body) {
         return reviews.reply(id, auth.getName(), body == null ? null : body.get("reply"));
     }
 
+    // CN: Chu san - yeu cau thue san tu ban to chuc
     @GetMapping("/rental-requests")
     public List<RentalView> rentals(Authentication auth) {
         return ops.ownerRentals(auth.getName());
     }
 
+    // CN: Chu san - duyet yeu cau thue san
     @PutMapping("/rental-requests/{id}/approve")
     public RentalView approve(Authentication auth, @PathVariable Long id, @RequestBody(required = false) RentalDecision decision) {
         return ops.approveRental(auth.getName(), id, decision);
     }
 
+    // CN: Chu san - tu choi yeu cau thue san
     @PutMapping("/rental-requests/{id}/reject")
     public RentalView reject(Authentication auth, @PathVariable Long id, @RequestBody(required = false) RentalDecision decision) {
         return ops.rejectRental(auth.getName(), id, decision);

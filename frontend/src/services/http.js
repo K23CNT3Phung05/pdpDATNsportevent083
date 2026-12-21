@@ -14,6 +14,24 @@ export class ApiError extends Error {
   }
 }
 
+// CN: Dang nhap chi giu trong lan mo trinh duyet hien tai: thoat trinh duyet / tat may thi phai dang nhap lai.
+// The token stays in localStorage so every tab shares it, next to a session cookie the browser deletes when it closes.
+// Token without that cookie = the browser was closed since the login: sign out (and revoke the token on the server).
+const ALIVE_COOKIE = 'se_session';
+const browserSessionAlive = () => document.cookie.split('; ').includes(`${ALIVE_COOKIE}=1`);
+const markSessionAlive = () => { document.cookie = `${ALIVE_COOKIE}=1; path=/; SameSite=Lax`; };
+const endSessionCookie = () => { document.cookie = `${ALIVE_COOKIE}=; path=/; max-age=0; SameSite=Lax`; };
+
+if (typeof window !== 'undefined' && localStorage.getItem('token') && !browserSessionAlive()) {
+  const stale = localStorage.getItem('token');
+  SESSION_KEYS.forEach((key) => localStorage.removeItem(key));
+  fetch(`${API_BASE_URL}/auth/logout`, {
+    method: 'POST', keepalive: true,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stale}` },
+    body: JSON.stringify({ token: stale }),
+  }).catch(() => { /* server offline: the token still expires on its own */ });
+}
+
 export function getToken() {
   return localStorage.getItem('token');
 }
@@ -28,8 +46,10 @@ export function readSession() {
 }
 
 /** Persist the AuthResponse returned by /auth/login or /auth/register. */
+// CN: Luu phien dang nhap (token, vai tro) vao trinh duyet
 export function saveSession(auth) {
   const role = normalizeRole(auth.role);
+  markSessionAlive();
   localStorage.setItem('token', auth.token);
   localStorage.setItem('role', role);
   localStorage.setItem('user', JSON.stringify({
@@ -44,6 +64,7 @@ export function saveSession(auth) {
 
 export function clearSession() {
   SESSION_KEYS.forEach((key) => localStorage.removeItem(key));
+  endSessionCookie();
   window.dispatchEvent(new Event('auth:changed'));
 }
 
@@ -72,6 +93,7 @@ const STATUS_MESSAGES = {
  * apiRequest('/venues') → parsed JSON (or null for empty responses).
  * Pass `body` as a plain object (sent as JSON) or FormData (sent as multipart).
  */
+// CN: Goi API backend: tu gan token dang nhap vao header Authorization
 export async function apiRequest(path, { method = 'GET', body, headers = {}, signal, auth = true } = {}) {
   const token = auth ? getToken() : null;
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
